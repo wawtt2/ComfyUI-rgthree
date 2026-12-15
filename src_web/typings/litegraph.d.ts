@@ -109,11 +109,6 @@ declare module "@comfyorg/frontend" {
     [key: symbol]: unknown;
   }
 
-  // @rgthree (Fix): widget is (or was?) available when inputs were moved from a widget.
-  interface IFoundSlot {
-    widget?: IBaseWidget;
-  }
-
   interface LGraphGroup {
     // @rgthree: Track whether a group has any active node from the fast group mode changers.
     rgthree_hasAnyActiveNode?: boolean;

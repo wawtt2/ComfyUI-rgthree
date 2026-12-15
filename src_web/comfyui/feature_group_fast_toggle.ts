@@ -3,7 +3,7 @@ import type {
   LGraphGroup as TLGraphGroup,
   LGraph as TLGraph,
   Point,
-  CanvasMouseEvent,
+  CanvasPointerEvent,
 } from "@comfyorg/frontend";
 import type {AdjustedMouseCustomEvent} from "typings/rgthree.js";
 
@@ -29,7 +29,7 @@ function getToggles() {
 /**
  * Determines if the user clicked on an fast header icon.
  */
-function clickedOnToggleButton(e: CanvasMouseEvent, group: TLGraphGroup): string | null {
+function clickedOnToggleButton(e: CanvasPointerEvent, group: TLGraphGroup): string | null {
   const toggles = getToggles();
   const pos = group.pos;
   const size = group.size;

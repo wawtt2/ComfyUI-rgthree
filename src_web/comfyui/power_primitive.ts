@@ -136,7 +136,7 @@ class RgthreePowerPrimitive extends RgthreeBaseServerNode {
   private setTypedData() {
     const name = "value";
     const type = this.outputTypeWidget.value as string;
-    const linked = !!this.inputs?.[0]?.link;
+    const linked = this.isInputConnected(0);
     const newTypeState = `${type}|${linked}`;
     if (this.typeState == newTypeState) return;
     this.typeState = newTypeState;

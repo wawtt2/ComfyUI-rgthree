@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { RgthreeDialog } from "../../rgthree/common/dialog.js";
 import { createElement as $el, queryAll as $$ } from "../../rgthree/common/utils_dom.js";
-import { checkmark, logoRgthree } from "../../rgthree/common/media/svgs.js";
+import { logoRgthree } from "../../rgthree/common/media/svgs.js";
 import { rgthree } from "./rgthree.js";
 import { SERVICE as CONFIG_SERVICE } from "./services/config_service.js";
 var ConfigType;
@@ -49,7 +49,7 @@ const CONFIGURABLE = {
             key: "features.import_individual_nodes.enabled",
             type: ConfigType.BOOLEAN,
             label: "Import Individual Nodes Widgets",
-            description: "Dragging & Dropping a similar image/JSON workflow onto (most) current workflow nodes" +
+            description: "Dragging & Dropping a similar image/JSON workflow onto (most) current workflow nodes " +
                 "will allow you to import that workflow's node's widgets when it has the same " +
                 "id and type. This is useful when you have several images and you'd like to import just " +
                 "one part of a previous iteration, like a seed, or prompt.",
@@ -162,7 +162,7 @@ const CONFIGURABLE = {
             type: ConfigType.BOOLEAN,
             label: "Allow other extensions to call nodeCreated on rgthree-nodes.",
             isDevOnly: true,
-            description: "Do not disable unless you are having trouble (and then file an issue at rgthree-comfy)." +
+            description: "Do not disable unless you are having trouble (and then file an issue at rgthree-comfy). " +
                 "Prior to Apr 2024 it was not possible for other extensions to invoke their nodeCreated " +
                 "event on some rgthree-comfy nodes. Now it's possible and this option is only here in " +
                 "for easy if something is wrong.",
@@ -245,6 +245,9 @@ function fieldrow(item) {
 export class RgthreeConfigDialog extends RgthreeDialog {
     constructor() {
         const content = $el("div");
+        content.appendChild($el("p.rgthree-settings-intro", {
+            text: "Change any of the options below, then click Save to apply them.",
+        }));
         content.appendChild(RgthreeConfigDialog.buildFieldset(CONFIGURABLE["features"], "Features"));
         content.appendChild(RgthreeConfigDialog.buildFieldset(CONFIGURABLE["menus"], "Menus"));
         content.appendChild(RgthreeConfigDialog.buildFieldset(CONFIGURABLE["groups"], "Groups"));
@@ -261,8 +264,8 @@ export class RgthreeConfigDialog extends RgthreeDialog {
                 !Object.keys(changed).length;
         });
         const dialogOptions = {
-            class: "-iconed -settings",
-            title: logoRgthree + `<h2>Settings - rgthree-comfy</h2>`,
+            class: "-settings",
+            title: `<h2>Settings - rgthree-comfy</h2>`,
             content,
             onBeforeClose: () => {
                 const changed = this.getChangedFormData();
@@ -293,7 +296,7 @@ export class RgthreeConfigDialog extends RgthreeDialog {
                             this.close();
                             rgthree.showMessage({
                                 id: "config-success",
-                                message: `${checkmark} Successfully saved rgthree-comfy settings!`,
+                                message: `Successfully saved rgthree-comfy settings!`,
                                 timeout: 4000,
                             });
                             $$(".save-button", this.element)[0].disabled = true;

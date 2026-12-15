@@ -12,6 +12,19 @@ import folder_paths
 NODE_NAME = get_name('SDXL Power Prompt - Positive')
 
 
+def encode_sdxl(clip, width, height, crop_w, crop_h, target_width, target_height, text_g, text_l):
+  """Encodes with ComfyUI's CLIPTextEncodeSDXL node and returns the conditioning.
+
+  ComfyUI migrated CLIPTextEncodeSDXL to the V3 schema, which only exposes the `execute` class
+  method (returning an `io.NodeOutput`) instead of the old `encode` instance method.
+  """
+  if hasattr(CLIPTextEncodeSDXL, 'execute'):
+    return CLIPTextEncodeSDXL.execute(clip, width, height, crop_w, crop_h, target_width,
+                                      target_height, text_g, text_l).result[0]
+  return CLIPTextEncodeSDXL().encode(clip, width, height, crop_w, crop_h, target_width,
+                                     target_height, text_g, text_l)[0]
+
+
 class RgthreeSDXLPowerPromptPositive:
   """The Power Prompt for positive conditioning."""
 
@@ -157,11 +170,10 @@ class RgthreeSDXLPowerPromptPositive:
         crop_width = crop_width if crop_width and crop_width > 0 else 0
         crop_height = crop_height if crop_height and crop_height > 0 else 0
         try:
-          conditioning = CLIPTextEncodeSDXL().encode(opt_clip, opt_clip_width, opt_clip_height,
-                                                     crop_width, crop_height, target_width,
-                                                     target_height, prompt_g, prompt_l)[0]
+          conditioning = encode_sdxl(opt_clip, opt_clip_width, opt_clip_height, crop_width,
+                                     crop_height, target_width, target_height, prompt_g, prompt_l)
         except Exception:
-          do_regular_clip_text_encode = True
+          do_regular_clip_text_encode = False
           log_node_info(
             self.NAME,
             'Exception while attempting to CLIPTextEncodeSDXL, will fall back to standard encoding.'

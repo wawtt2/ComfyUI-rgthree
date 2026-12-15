@@ -2,7 +2,7 @@ import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { RgthreeBaseServerNode } from "./base_node.js";
 import { NodeTypesString } from "./constants.js";
-import { addConnectionLayoutSupport } from "./utils.js";
+import { addConnectionLayoutSupport, isVueNodesMode } from "./utils.js";
 import { RgthreeBaseWidget } from "./utils_widgets.js";
 import { measureText } from "./utils_canvas.js";
 function imageDataToUrl(data) {
@@ -18,6 +18,7 @@ export class RgthreeImageComparer extends RgthreeBaseServerNode {
         this.isPointerOver = false;
         this.pointerOverPos = [0, 0];
         this.canvasWidget = null;
+        this.onWindowPointerUp = () => this.setIsPointerDown(false);
         this.properties["comparer_mode"] = "Slide";
     }
     onExecuted(output_arg) {
@@ -75,43 +76,55 @@ export class RgthreeImageComparer extends RgthreeBaseServerNode {
         this.canvasWidget = this.addCustomWidget(new RgthreeImageComparerWidget("rgthree_comparer", this));
         this.setSize(this.computeSize());
         this.setDirtyCanvas(true, true);
+        window.addEventListener("pointerup", this.onWindowPointerUp);
+        window.addEventListener("pointercancel", this.onWindowPointerUp);
     }
-    setIsPointerDown(down = this.isPointerDown) {
-        const newIsDown = down && !!app.canvas.pointer_is_down;
+    onRemoved() {
+        super.onRemoved();
+        window.removeEventListener("pointerup", this.onWindowPointerUp);
+        window.removeEventListener("pointercancel", this.onWindowPointerUp);
+    }
+    setIsPointerDown(down, pollCanvas = false) {
+        var _a;
+        const newIsDown = down && (!pollCanvas || !!app.canvas.pointer_is_down);
         if (this.isPointerDown !== newIsDown) {
             this.isPointerDown = newIsDown;
+            this.imageIndex = newIsDown ? 1 : 0;
+            (_a = this.canvasWidget) === null || _a === void 0 ? void 0 : _a.redraw();
             this.setDirtyCanvas(true, false);
         }
-        this.imageIndex = this.isPointerDown ? 1 : 0;
-        if (this.isPointerDown) {
+        if (pollCanvas && this.isPointerDown) {
             requestAnimationFrame(() => {
-                this.setIsPointerDown();
+                this.setIsPointerDown(this.isPointerDown, true);
             });
         }
     }
     onMouseDown(event, pos, canvas) {
         var _a;
         (_a = super.onMouseDown) === null || _a === void 0 ? void 0 : _a.call(this, event, pos, canvas);
-        this.setIsPointerDown(true);
+        this.setIsPointerDown(true, true);
         return false;
     }
     onMouseEnter(event) {
-        var _a;
+        var _a, _b;
         (_a = super.onMouseEnter) === null || _a === void 0 ? void 0 : _a.call(this, event);
-        this.setIsPointerDown(!!app.canvas.pointer_is_down);
+        this.setIsPointerDown(!!app.canvas.pointer_is_down, true);
         this.isPointerOver = true;
+        (_b = this.canvasWidget) === null || _b === void 0 ? void 0 : _b.redraw();
     }
     onMouseLeave(event) {
-        var _a;
+        var _a, _b;
         (_a = super.onMouseLeave) === null || _a === void 0 ? void 0 : _a.call(this, event);
         this.setIsPointerDown(false);
         this.isPointerOver = false;
+        (_b = this.canvasWidget) === null || _b === void 0 ? void 0 : _b.redraw();
     }
     onMouseMove(event, pos, canvas) {
-        var _a;
+        var _a, _b;
         (_a = super.onMouseMove) === null || _a === void 0 ? void 0 : _a.call(this, event, pos, canvas);
         this.pointerOverPos = [...pos];
         this.imageIndex = this.pointerOverPos[0] > this.size[0] / 2 ? 1 : 0;
+        (_b = this.canvasWidget) === null || _b === void 0 ? void 0 : _b.redraw();
     }
     getHelp() {
         return `
@@ -156,7 +169,8 @@ export class RgthreeImageComparer extends RgthreeBaseServerNode {
         <li>
           <p>
             <strong>Properties.</strong> You can change the following properties (by right-clicking
-            on the node, and select "Properties" or "Properties Panel" from the menu):
+            on the node, and select "Properties", "Properties Panel" or
+            "Properties Panel (rgthree)" from the menu):
           </p>
           <ul>
             <li><p>
@@ -237,13 +251,15 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget {
             if (!sel.img) {
                 sel.img = new Image();
                 sel.img.src = sel.url;
+                sel.img.addEventListener("load", () => this.redraw());
                 this.node.imgs.push(sel.img);
             }
             sel.selected = true;
         }
         this.selected = selected;
+        this.redraw();
     }
-    draw(ctx, node, width, y) {
+    draw(ctx, node, width, y, height) {
         var _a;
         this.hitAreas = {};
         if (this.value.images.length > 2) {
@@ -263,7 +279,7 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget {
                 });
                 x += width + spacing;
             }
-            x = (node.size[0] - (x - spacing)) / 2;
+            x = (width - (x - spacing)) / 2;
             for (const d of drawData) {
                 ctx.fillStyle = d.img.selected ? "rgba(180, 180, 180, 1)" : "rgba(180, 180, 180, 0.5)";
                 ctx.fillText(d.text, x, y);
@@ -276,15 +292,22 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget {
             }
             y += 20;
         }
+        const bottom = isVueNodesMode() ? y + height : node.size[1];
         if (((_a = node.properties) === null || _a === void 0 ? void 0 : _a["comparer_mode"]) === "Click") {
-            this.drawImage(ctx, this.selected[this.node.isPointerDown ? 1 : 0], y);
+            this.drawImage(ctx, this.selected[this.node.isPointerDown ? 1 : 0], y, width, bottom);
         }
         else {
-            this.drawImage(ctx, this.selected[0], y);
+            this.drawImage(ctx, this.selected[0], y, width, bottom);
             if (node.isPointerOver) {
-                this.drawImage(ctx, this.selected[1], y, this.node.pointerOverPos[0]);
+                this.drawImage(ctx, this.selected[1], y, width, bottom, this.node.pointerOverPos[0]);
             }
         }
+    }
+    onMouseDown(event, pos, node) {
+        this.node.setIsPointerDown(true);
+    }
+    onMouseUp(event, pos, node) {
+        this.node.setIsPointerDown(false);
     }
     onSelectionDown(event, pos, node, bounds) {
         const selected = [...this.selected];
@@ -296,14 +319,13 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget {
         }
         this.setSelected(selected);
     }
-    drawImage(ctx, image, y, cropX) {
+    drawImage(ctx, image, y, nodeWidth, bottom, cropX) {
         var _a, _b;
         if (!((_a = image === null || image === void 0 ? void 0 : image.img) === null || _a === void 0 ? void 0 : _a.naturalWidth) || !((_b = image === null || image === void 0 ? void 0 : image.img) === null || _b === void 0 ? void 0 : _b.naturalHeight)) {
             return;
         }
-        let [nodeWidth, nodeHeight] = this.node.size;
         const imageAspect = (image === null || image === void 0 ? void 0 : image.img.naturalWidth) / (image === null || image === void 0 ? void 0 : image.img.naturalHeight);
-        let height = nodeHeight - y;
+        let height = bottom - y;
         const widgetAspect = nodeWidth / height;
         let targetWidth, targetHeight;
         let offsetX = 0;
@@ -344,8 +366,8 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget {
         ctx.globalCompositeOperation = globalCompositeOperation;
         ctx.restore();
     }
-    computeSize(width) {
-        return [width, 20];
+    computeLayoutSize() {
+        return { minHeight: 20, minWidth: 0 };
     }
     serializeValue(node, index) {
         const v = [];

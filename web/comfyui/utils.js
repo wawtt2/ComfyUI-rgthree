@@ -89,27 +89,26 @@ export function addMenuItemOnExtraMenuOptions(node, config, menuOptions, after =
     const subMenuOptions = typeof config.subMenuOptions === "function"
         ? config.subMenuOptions(node)
         : config.subMenuOptions;
-    menuOptions.splice(idx, 0, {
+    const item = {
         content: typeof config.name == "function" ? config.name(node) : config.name,
-        has_submenu: !!(subMenuOptions === null || subMenuOptions === void 0 ? void 0 : subMenuOptions.length),
         isRgthree: true,
-        callback: (value, _options, event, parentMenu, _node) => {
-            if (!!(subMenuOptions === null || subMenuOptions === void 0 ? void 0 : subMenuOptions.length)) {
-                new LiteGraph.ContextMenu(subMenuOptions.map((option) => (option ? { content: option } : null)), {
-                    event,
-                    parentMenu,
-                    callback: (subValue, _options, _event, _parentMenu, _node) => {
-                        if (config.property) {
-                            node.properties = node.properties || {};
-                            node.properties[config.property] = config.prepareValue
-                                ? config.prepareValue(subValue.content || "", node)
-                                : subValue.content || "";
-                        }
-                        config.callback && config.callback(node, subValue === null || subValue === void 0 ? void 0 : subValue.content);
-                    },
-                });
-                return;
-            }
+    };
+    if (subMenuOptions === null || subMenuOptions === void 0 ? void 0 : subMenuOptions.length) {
+        item.submenu = {
+            options: subMenuOptions.map((option) => (option ? { content: option } : null)),
+            callback: (subValue) => {
+                if (config.property) {
+                    node.properties = node.properties || {};
+                    node.properties[config.property] = config.prepareValue
+                        ? config.prepareValue(subValue.content || "", node)
+                        : subValue.content || "";
+                }
+                config.callback && config.callback(node, subValue === null || subValue === void 0 ? void 0 : subValue.content);
+            },
+        };
+    }
+    else {
+        item.callback = (value) => {
             if (config.property) {
                 node.properties = node.properties || {};
                 node.properties[config.property] = config.prepareValue
@@ -117,8 +116,88 @@ export function addMenuItemOnExtraMenuOptions(node, config, menuOptions, after =
                     : !node.properties[config.property];
             }
             config.callback && config.callback(node, value === null || value === void 0 ? void 0 : value.content);
-        },
-    });
+        };
+    }
+    menuOptions.splice(idx, 0, item);
+}
+export function isVueNodesMode() {
+    return !!LiteGraph.vueNodesMode;
+}
+export function getSelectedNodes(canvas = app.canvas) {
+    return [...canvas.selectedItems].filter((item) => item instanceof LGraphNode);
+}
+export function getInputLink(node, slot) {
+    return node.graph ? node.getInputLink(slot) : null;
+}
+export function getOutputLinks(node, slot) {
+    const graph = node.graph;
+    if (!graph) {
+        return [];
+    }
+    const links = [];
+    for (const link of graph.links.values()) {
+        if (link.origin_id === node.id && link.origin_slot === slot) {
+            links.push(link);
+        }
+    }
+    return links;
+}
+let contextMenuWidget = null;
+let isTrackingContextMenuWidget = false;
+function trackContextMenuWidget() {
+    if (isTrackingContextMenuWidget) {
+        return;
+    }
+    isTrackingContextMenuWidget = true;
+    window.addEventListener("contextmenu", (e) => {
+        var _a, _b, _c;
+        contextMenuWidget = null;
+        const target = e.target instanceof Element ? e.target : null;
+        const widgetName = (_a = target === null || target === void 0 ? void 0 : target.closest("[data-widget-name]")) === null || _a === void 0 ? void 0 : _a.getAttribute("data-widget-name");
+        const nodeId = (_b = target === null || target === void 0 ? void 0 : target.closest("[data-node-id]")) === null || _b === void 0 ? void 0 : _b.getAttribute("data-node-id");
+        if (!widgetName || nodeId == null) {
+            return;
+        }
+        const node = getNodeById(nodeId);
+        const widget = (_c = node === null || node === void 0 ? void 0 : node.widgets) === null || _c === void 0 ? void 0 : _c.find((w) => w.name === widgetName);
+        if (node && widget) {
+            contextMenuWidget = { node, widget };
+        }
+    }, true);
+    window.addEventListener("pointerdown", () => (contextMenuWidget = null), true);
+}
+export function getContextMenuWidget(node) {
+    trackContextMenuWidget();
+    return (contextMenuWidget === null || contextMenuWidget === void 0 ? void 0 : contextMenuWidget.node) === node ? contextMenuWidget.widget : null;
+}
+const vueNodeOverlays = new Set();
+let vueNodeOverlayFrame = 0;
+export function getVueNodeElement(node) {
+    return document.querySelector(`[data-node-id="${CSS.escape(String(node.id))}"][data-node-type]`);
+}
+function runVueNodeOverlays() {
+    var _a;
+    vueNodeOverlayFrame = 0;
+    if (!vueNodeOverlays.size || !isVueNodesMode()) {
+        return;
+    }
+    for (const overlay of vueNodeOverlays) {
+        if (!((_a = overlay.el) === null || _a === void 0 ? void 0 : _a.isConnected)) {
+            overlay.el = getVueNodeElement(overlay.node);
+        }
+        if (overlay.el) {
+            overlay.update(overlay.el);
+        }
+    }
+    vueNodeOverlayFrame = requestAnimationFrame(runVueNodeOverlays);
+}
+export function addVueNodeOverlay(node, update) {
+    const overlay = { node, update };
+    vueNodeOverlays.add(overlay);
+    if (!vueNodeOverlayFrame) {
+        vueNodeOverlayFrame = requestAnimationFrame(runVueNodeOverlays);
+    }
+    return () => vueNodeOverlays.delete(overlay);
 }
 export function addConnectionLayoutSupport(node, app, options = [
     ["Left", "Right"],
@@ -339,35 +418,29 @@ export function getConnectedOutputNodesAndFilterPassThroughs(startNode, currentN
     return filterOutPassthroughNodes(getConnectedNodesInfo(startNode, IoDirection.OUTPUT, currentNode, slot, passThroughFollowing), passThroughFollowing).map((n) => n.node);
 }
 export function getConnectedNodesInfo(startNode, dir = IoDirection.INPUT, currentNode, slot, passThroughFollowing = PassThroughFollowing.ALL, originTravelFromSlot) {
-    var _a, _b, _c, _d, _e, _f;
-    var _g, _h;
+    var _a, _b;
+    var _c;
     currentNode = currentNode || startNode;
     let rootNodes = [];
     if (startNode === currentNode || shouldPassThrough(currentNode, passThroughFollowing)) {
-        let linkIds;
         slot = slot != null && slot > -1 ? slot : undefined;
+        let links;
         if (dir == IoDirection.OUTPUT) {
-            if (slot != null) {
-                linkIds = [...(((_b = (_a = currentNode.outputs) === null || _a === void 0 ? void 0 : _a[slot]) === null || _b === void 0 ? void 0 : _b.links) || [])];
-            }
-            else {
-                linkIds = ((_c = currentNode.outputs) === null || _c === void 0 ? void 0 : _c.flatMap((i) => i.links)) || [];
+            const slotCount = slot != null ? slot + 1 : ((_a = currentNode.outputs) === null || _a === void 0 ? void 0 : _a.length) || 0;
+            links = [];
+            for (let i = slot != null ? slot : 0; i < slotCount; i++) {
+                links.push(...getOutputLinks(currentNode, i));
             }
         }
         else {
-            if (slot != null) {
-                linkIds = [(_e = (_d = currentNode.inputs) === null || _d === void 0 ? void 0 : _d[slot]) === null || _e === void 0 ? void 0 : _e.link];
-            }
-            else {
-                linkIds = ((_f = currentNode.inputs) === null || _f === void 0 ? void 0 : _f.map((i) => i.link)) || [];
+            const slotCount = slot != null ? slot + 1 : ((_b = currentNode.inputs) === null || _b === void 0 ? void 0 : _b.length) || 0;
+            links = [];
+            for (let i = slot != null ? slot : 0; i < slotCount; i++) {
+                links.push(getInputLink(currentNode, i));
             }
         }
-        const graph = (_g = currentNode.graph) !== null && _g !== void 0 ? _g : app.graph;
-        for (const linkId of linkIds) {
-            let link = null;
-            if (typeof linkId == "number") {
-                link = (_h = graph.links[linkId]) !== null && _h !== void 0 ? _h : null;
-            }
+        const graph = (_c = currentNode.graph) !== null && _c !== void 0 ? _c : app.graph;
+        for (const link of links) {
             if (!link) {
                 continue;
             }
@@ -376,12 +449,12 @@ export function getConnectedNodesInfo(startNode, dir = IoDirection.INPUT, curren
             const travelToSlot = dir == IoDirection.OUTPUT ? link.target_slot : link.origin_slot;
             originTravelFromSlot = originTravelFromSlot != null ? originTravelFromSlot : travelFromSlot;
             const originNode = graph.getNodeById(connectedId);
-            if (!link) {
+            if (!originNode) {
                 console.error("No connected node found... weird");
                 continue;
             }
             if (rootNodes.some((n) => n.node == originNode)) {
-                console.log(`${startNode.title} (${startNode.id}) seems to have two links to ${originNode.title} (${originNode.id}). One may be stale: ${linkIds.join(", ")}`);
+                console.log(`${startNode.title} (${startNode.id}) seems to have two links to ${originNode.title} (${originNode.id}). One may be stale: ${links.map((l) => l === null || l === void 0 ? void 0 : l.id).join(", ")}`);
             }
             else {
                 rootNodes.push({ node: originNode, travelFromSlot, travelToSlot, originTravelFromSlot });
@@ -407,11 +480,11 @@ export function followConnectionUntilType(node, dir, slotNum, skipSelf = false) 
         if (!slots[slotNum]) {
             return null;
         }
-        type = getTypeFromSlot(slots[slotNum], dir, skipSelf);
+        type = getTypeFromSlot(node, slotNum, dir, skipSelf);
     }
     else {
-        for (const slot of slots) {
-            type = getTypeFromSlot(slot, dir, skipSelf);
+        for (let i = 0; i < slots.length; i++) {
+            type = getTypeFromSlot(node, i, dir, skipSelf);
             if (type) {
                 break;
             }
@@ -419,19 +492,25 @@ export function followConnectionUntilType(node, dir, slotNum, skipSelf = false) 
     }
     return type;
 }
-function getTypeFromSlot(slot, dir, skipSelf = false) {
-    let graph = app.canvas.getCurrentGraph();
-    let type = slot === null || slot === void 0 ? void 0 : slot.type;
+function getTypeFromSlot(node, slotNum, dir, skipSelf = false) {
+    var _a;
+    var _b;
+    const graph = (_b = node.graph) !== null && _b !== void 0 ? _b : app.canvas.getCurrentGraph();
+    const slot = (_a = (dir === IoDirection.OUTPUT ? node.outputs : node.inputs)) === null || _a === void 0 ? void 0 : _a[slotNum];
+    const type = slot === null || slot === void 0 ? void 0 : slot.type;
     if (!skipSelf && type != null && type != "*") {
         return { type: type, label: slot === null || slot === void 0 ? void 0 : slot.label, name: slot === null || slot === void 0 ? void 0 : slot.name };
     }
-    const links = getSlotLinks(slot);
-    for (const link of links) {
-        const connectedId = dir == IoDirection.OUTPUT ? link.link.target_id : link.link.origin_id;
-        const connectedSlotNum = dir == IoDirection.OUTPUT ? link.link.target_slot : link.link.origin_slot;
+    const links = getSlotLinks(node, slotNum, dir);
+    for (const { link } of links) {
+        const connectedId = dir == IoDirection.OUTPUT ? link.target_id : link.origin_id;
+        const connectedSlotNum = dir == IoDirection.OUTPUT ? link.target_slot : link.origin_slot;
         const connectedNode = graph.getNodeById(connectedId);
+        if (!connectedNode) {
+            continue;
+        }
         const connectedSlots = dir === IoDirection.OUTPUT ? connectedNode.inputs : connectedNode.outputs;
-        let connectedSlot = connectedSlots[connectedSlotNum];
+        const connectedSlot = connectedSlots[connectedSlotNum];
         if ((connectedSlot === null || connectedSlot === void 0 ? void 0 : connectedSlot.type) != null && (connectedSlot === null || connectedSlot === void 0 ? void 0 : connectedSlot.type) != "*") {
             return {
                 type: connectedSlot.type,
@@ -472,18 +551,14 @@ export async function replaceNode(existingNode, typeOrNewNode, inputNameMap) {
     const links = [];
     const graph = existingNode.graph || app.graph;
     for (const [index, output] of existingNode.outputs.entries()) {
-        for (const linkId of output.links || []) {
-            const link = graph.links[linkId];
-            if (!link)
-                continue;
+        for (const link of getOutputLinks(existingNode, index)) {
             const targetNode = graph.getNodeById(link.target_id);
             links.push({ node: newNode, slot: output.name, targetNode, targetSlot: link.target_slot });
         }
     }
     for (const [index, input] of existingNode.inputs.entries()) {
-        const linkId = input.link;
-        if (linkId) {
-            const link = graph.links[linkId];
+        const link = getInputLink(existingNode, index);
+        if (link) {
             const originNode = graph.getNodeById(link.origin_id);
             links.push({
                 node: originNode,
@@ -584,33 +659,24 @@ export function applyMixins(original, constructors) {
         });
     });
 }
-export function getSlotLinks(inputOrOutput) {
-    var _a;
+export function getSlotLinks(node, slot, dir) {
     const links = [];
-    if (!inputOrOutput) {
-        return links;
-    }
-    if ((_a = inputOrOutput.links) === null || _a === void 0 ? void 0 : _a.length) {
-        const output = inputOrOutput;
-        for (const linkId of output.links || []) {
-            const link = app.graph.links[linkId];
-            if (link) {
-                links.push({ id: linkId, link: link });
-            }
+    if (dir === IoDirection.OUTPUT) {
+        for (const link of getOutputLinks(node, slot)) {
+            links.push({ id: link.id, link });
         }
     }
-    if (inputOrOutput.link) {
-        const input = inputOrOutput;
-        const link = app.graph.links[input.link];
+    else {
+        const link = getInputLink(node, slot);
         if (link) {
-            links.push({ id: input.link, link: link });
+            links.push({ id: link.id, link });
         }
     }
     return links;
 }
 export async function matchLocalSlotsToServer(node, direction, serverNodeData) {
     var _a, _b, _c;
-    var _d;
+    var _d, _e;
     const serverSlotNames = direction == IoDirection.INPUT
         ? Object.keys(((_a = serverNodeData.input) === null || _a === void 0 ? void 0 : _a.optional) || {})
         : ((_d = serverNodeData.output_name) !== null && _d !== void 0 ? _d : []);
@@ -621,10 +687,10 @@ export async function matchLocalSlotsToServer(node, direction, serverNodeData) {
     let firstIndex = slots.findIndex((o, i) => i !== serverSlotNames.indexOf(o.name));
     if (firstIndex > -1) {
         const links = {};
-        slots.map((slot) => {
+        slots.map((slot, index) => {
             var _a;
             links[slot.name] = links[slot.name] || [];
-            (_a = links[slot.name]) === null || _a === void 0 ? void 0 : _a.push(...getSlotLinks(slot));
+            (_a = links[slot.name]) === null || _a === void 0 ? void 0 : _a.push(...getSlotLinks(node, index, direction));
         });
         for (const [index, serverSlotName] of serverSlotNames.entries()) {
             const currentNodeSlot = slots.map((s) => s.name).indexOf(serverSlotName);
@@ -655,20 +721,27 @@ export async function matchLocalSlotsToServer(node, direction, serverNodeData) {
                 }
             }
         }
+        const toRekey = [];
         for (const [name, slotLinks] of Object.entries(links)) {
-            let currentNodeSlot = slots.map((s) => s.name).indexOf(name);
+            const currentNodeSlot = slots.map((s) => s.name).indexOf(name);
             if (currentNodeSlot > -1) {
                 for (const linkData of slotLinks) {
-                    if (direction == IoDirection.INPUT) {
-                        linkData.link.target_slot = currentNodeSlot;
-                    }
-                    else {
-                        linkData.link.origin_slot = currentNodeSlot;
-                        const nextNode = app.graph.getNodeById(linkData.link.target_id);
-                        if (nextNode && ((_c = nextNode.constructor) === null || _c === void 0 ? void 0 : _c.type.includes("Reroute"))) {
-                            nextNode.stabilize && nextNode.stabilize();
-                        }
-                    }
+                    toRekey.push({ link: linkData.link, slot: currentNodeSlot });
+                }
+            }
+        }
+        if (direction == IoDirection.INPUT) {
+            toRekey.forEach(({ link }, index) => (link.target_slot = -1000 - index));
+        }
+        for (const { link, slot } of toRekey) {
+            if (direction == IoDirection.INPUT) {
+                link.target_slot = slot;
+            }
+            else {
+                link.origin_slot = slot;
+                const nextNode = ((_e = node.graph) !== null && _e !== void 0 ? _e : app.graph).getNodeById(link.target_id);
+                if (nextNode && ((_c = nextNode.constructor) === null || _c === void 0 ? void 0 : _c.type.includes("Reroute"))) {
+                    nextNode.stabilize && nextNode.stabilize();
                 }
             }
         }

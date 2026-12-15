@@ -5,15 +5,12 @@ import type {
   LGraph as TLGraph,
   IContextMenuOptions,
   ISerialisedGraph,
-  ComfyWorkflowJSON,
-  CanvasMouseEvent,
-  CanvasPointerExtensions,
+  CanvasPointerEvent,
   NodeId,
   ISerialisedNode,
-  Positionable,
   ComfyApp,
 } from "@comfyorg/frontend";
-import type {ComfyApiFormat, ComfyApiPrompt} from "typings/comfy.js";
+import type {ComfyApiFormat, ComfyApiPrompt, ComfyWorkflowJSON} from "typings/comfy.js";
 
 import {app} from "scripts/app.js";
 import {api} from "scripts/api.js";
@@ -22,18 +19,11 @@ import {SERVICE as BOOKMARKS_SERVICE} from "./services/bookmarks_services.js";
 import {SERVICE as KEY_EVENT_SERVICE} from "./services/key_events_services.js";
 import {WorkflowLinkFixer} from "rgthree/common/link_fixer.js";
 import {injectCss, wait} from "rgthree/common/shared_utils.js";
-import {replaceNode, waitForCanvas, waitForGraph} from "./utils.js";
+import {replaceNode, getSelectedNodes, waitForCanvas, waitForGraph} from "./utils.js";
 import {NodeTypesString, addRgthree, getNodeTypeStrings} from "./constants.js";
 import {rgthreeApi} from "rgthree/common/rgthree_api.js";
 import {RgthreeProgressBar} from "rgthree/common/progress_bar.js";
 import {RgthreeConfigDialog} from "./config.js";
-import {
-  iconGear,
-  iconNode,
-  iconReplace,
-  iconStarFilled,
-  logoRgthree,
-} from "rgthree/common/media/svgs.js";
 import {createElement, queryAll, query} from "rgthree/common/utils_dom.js";
 
 export enum LogLevel {
@@ -253,7 +243,7 @@ class Rgthree extends EventTarget {
   processingMouseDown = false;
   processingMouseUp = false;
   processingMouseMove = false;
-  lastCanvasMouseEvent: CanvasMouseEvent | null = null;
+  lastCanvasMouseEvent: CanvasPointerEvent | null = null;
 
   // Comfy/LiteGraph states so nodes and tell what the hell is going on.
   canvasCurrentlyCopyingToClipboard = false;
@@ -356,19 +346,11 @@ class Rgthree extends EventTarget {
         this.progressBarEl.addEventListener("pointerdown", async (e) => {
           LiteGraph.closeAllContextMenus();
           if (e.button == 2) {
-            const canvas = await waitForCanvas();
-            // Newer ComfyUI frontends render the ContextMenu title with textContent (no HTML
-            // parsing), which would show an HTML title as raw markup. Pass a plain-text title,
-            // then swap in our logo markup afterwards.
-            const menu = new LiteGraph.ContextMenu(this.getRgthreeIContextMenuValues(), {
+            new LiteGraph.ContextMenu(this.getRgthreeIContextMenuValues(), {
               title: "rgthree-comfy",
               left: e.clientX,
               top: 5,
             });
-            const titleEl = query<HTMLDivElement>(".litemenu-title", menu.root);
-            if (titleEl) {
-              titleEl.innerHTML = `<div class="rgthree-contextmenu-item rgthree-contextmenu-title-rgthree-comfy">${logoRgthree} rgthree-comfy</div>`;
-            }
             return;
           }
           if (e.button == 0) {
@@ -446,10 +428,10 @@ class Rgthree extends EventTarget {
     // `canvas.last_mouse_position`, unfortunately.
     const adjustMouseEvent = LGraphCanvas.prototype.adjustMouseEvent;
     LGraphCanvas.prototype.adjustMouseEvent = function <T extends MouseEvent>(
-      e: T & Partial<CanvasPointerExtensions>,
-    ): asserts e is T & CanvasMouseEvent {
+      e: T,
+    ): asserts e is T & CanvasPointerEvent {
       adjustMouseEvent.apply(this, [...arguments] as any);
-      rgthree.lastCanvasMouseEvent = e as CanvasMouseEvent;
+      rgthree.lastCanvasMouseEvent = e as unknown as CanvasPointerEvent;
     };
 
     // [🤮] Copying to clipboard clones nodes and then manipulates the linking data manually which
@@ -457,10 +439,12 @@ class Rgthree extends EventTarget {
     // like our any-input nodes that may start with one input, and manually add new ones when one is
     // attached.
     const copyToClipboard = LGraphCanvas.prototype.copyToClipboard;
-    LGraphCanvas.prototype.copyToClipboard = function (items?: Iterable<Positionable>) {
+    LGraphCanvas.prototype.copyToClipboard = function (
+      items?: Parameters<TLGraphCanvas["copyToClipboard"]>[0],
+    ) {
       rgthree.canvasCurrentlyCopyingToClipboard = true;
       rgthree.canvasCurrentlyCopyingToClipboardWithMultipleNodes =
-        Object.values(items || this.selected_nodes || []).length > 1;
+        [...(items ?? this.selectedItems)].length > 1;
       const value = copyToClipboard.apply(this, [...arguments] as any);
       rgthree.canvasCurrentlyCopyingToClipboard = false;
       rgthree.canvasCurrentlyCopyingToClipboardWithMultipleNodes = false;
@@ -566,7 +550,7 @@ class Rgthree extends EventTarget {
         options.push(null); // Divider
         options.push(null); // Divider
         options.push({
-          content: logoRgthree + `rgthree-comfy`,
+          content: `rgthree-comfy`,
           className: "rgthree-contextmenu-item rgthree-contextmenu-main-item-rgthree-comfy",
           submenu: {
             options: that.getRgthreeIContextMenuValues(),
@@ -602,7 +586,7 @@ class Rgthree extends EventTarget {
    */
   private getRgthreeIContextMenuValues(): IContextMenuValue[] {
     const [canvas, graph] = [app.canvas as TLGraphCanvas, app.canvas.getCurrentGraph()!];
-    const selectedNodes = Object.values(canvas.selected_nodes || {});
+    const selectedNodes = getSelectedNodes(canvas);
     let rerouteNodes: LGraphNode[] = [];
     if (selectedNodes.length) {
       rerouteNodes = selectedNodes.filter((n) => n.type === "Reroute");
@@ -621,7 +605,7 @@ class Rgthree extends EventTarget {
         className: "rgthree-contextmenu-item rgthree-contextmenu-label",
       },
       {
-        content: iconNode + "All",
+        content: "All",
         className: "rgthree-contextmenu-item",
         has_submenu: true,
         submenu: {
@@ -652,7 +636,7 @@ class Rgthree extends EventTarget {
         className: "rgthree-contextmenu-item rgthree-contextmenu-label",
       },
       {
-        content: iconGear + "Settings (rgthree-comfy)",
+        content: "Settings (rgthree-comfy)",
         disabled: !!this.settingsDialog,
         className: "rgthree-contextmenu-item",
         callback: (...args: any[]) => {
@@ -663,7 +647,7 @@ class Rgthree extends EventTarget {
         },
       },
       {
-        content: iconReplace + ` Convert ${rerouteLabel} Reroutes`,
+        content: `Convert ${rerouteLabel} Reroutes`,
         disabled: !rerouteNodes.length,
         className: "rgthree-contextmenu-item",
         callback: (...args: any[]) => {
@@ -691,7 +675,7 @@ class Rgthree extends EventTarget {
         className: "rgthree-contextmenu-item rgthree-contextmenu-label",
       },
       {
-        content: iconStarFilled + "Star on Github",
+        content: "Star on Github",
         className: "rgthree-contextmenu-item rgthree-contextmenu-github",
         callback: (...args: any[]) => {
           window.open("https://github.com/rgthree/rgthree-comfy", "_blank");
@@ -807,7 +791,7 @@ class Rgthree extends EventTarget {
         workflow: prompt.workflow,
         output: prompt.output,
       });
-      const response = apiQueuePrompt.apply(app, [index, prompt, ...args]);
+      const response = apiQueuePrompt.apply(api, [index, prompt, ...args]);
       rgthree.dispatchCustomEvent("comfy-api-queue-prompt-end");
       return response;
     };
@@ -928,7 +912,8 @@ class Rgthree extends EventTarget {
   ): ISerialisedNode | null {
     return (
       this.initialGraphToPromptSerializedWorkflowBecauseComfyUIBrokeStuff?.nodes?.find(
-        (n: ISerialisedNode) => n.id === node.id,
+        // Serialized ids can be numbers while live node ids are strings.
+        (n: ISerialisedNode) => String(n.id) === String(node.id),
       ) ?? null
     );
   }

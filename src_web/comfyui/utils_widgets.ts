@@ -2,7 +2,7 @@ import type {
   LGraphNode,
   LGraphCanvas as TLGraphCanvas,
   Point,
-  ICustomWidget,
+  IBaseWidget,
   IWidgetOptions,
   CanvasPointerEvent,
 } from "@comfyorg/frontend";
@@ -83,7 +83,7 @@ type NotArray<T> = T extends Array<any> ? never : T;
 /**
  * A base widget that handles mouse events more properly.
  */
-export abstract class RgthreeBaseWidget<V extends ICustomWidget["value"]> implements ICustomWidget {
+export abstract class RgthreeBaseWidget<V extends IBaseWidget["value"]> implements IBaseWidget {
   // Needed here b/c it was added to ComfyUI's types for IBaseWidget. No idea what they use it for,
   // or why it's only boolean.
   [symbol: symbol]: boolean;
@@ -93,12 +93,24 @@ export abstract class RgthreeBaseWidget<V extends ICustomWidget["value"]> implem
   // array at all.
   abstract value: NotArray<V>;
 
-  type: ICustomWidget["type"] = "custom";
+  type: IBaseWidget["type"] = "custom";
   name: string;
   options: IWidgetOptions = {};
   y: number = 0;
   last_y: number = 0;
   disabled: boolean = false;
+
+  /**
+   * Assigned by ComfyUI's Nodes 2.0 renderer, which draws each widget on its own canvas that only
+   * repaints when asked to (unlike the LiteGraph canvas which repaints on `setDirtyCanvas`).
+   */
+  declare triggerDraw?: () => void;
+
+  /** The height ComfyUI's layout gave this widget's row. */
+  declare computedHeight?: number;
+
+  /** The width ComfyUI gave this widget's row; Nodes 2.0 sets it before drawing. */
+  declare width?: number;
 
   protected mouseDowned: Point | null = null;
   protected isMouseDownedAndOver: boolean = false;
@@ -116,6 +128,11 @@ export abstract class RgthreeBaseWidget<V extends ICustomWidget["value"]> implem
     return this.value;
   }
 
+  /** Repaints this widget. A no-op on the LiteGraph canvas, which repaints from the node. */
+  redraw() {
+    this.triggerDraw?.();
+  }
+
   private clickWasWithinBounds(pos: Point, bounds: Point | Vector4) {
     let xStart = bounds[0];
     let xEnd = xStart + (bounds.length > 2 ? bounds[2]! : bounds[1]!);
@@ -127,9 +144,17 @@ export abstract class RgthreeBaseWidget<V extends ICustomWidget["value"]> implem
   }
 
   mouse(event: CanvasPointerEvent, pos: Point, node: LGraphNode) {
+    const handled = this.handleMouse(event, pos, node);
+    this.redraw();
+    return handled;
+  }
+
+  private handleMouse(event: CanvasPointerEvent, pos: Point, node: LGraphNode) {
     const canvas = app.canvas as TLGraphCanvas;
 
     if (event.type == "pointerdown") {
+      // Only the primary button interacts with a widget.
+      if (event.button !== 0) return false;
       this.mouseDowned = [...pos] as Point;
       this.isMouseDownedAndOver = true;
       this.downedHitAreasForMove.length = 0;
@@ -186,11 +211,13 @@ export abstract class RgthreeBaseWidget<V extends ICustomWidget["value"]> implem
     // This only fires when LiteGraph has a node_widget (meaning it's pressed).
     if (event.type == "pointermove") {
       this.isMouseDownedAndOver = !!this.mouseDowned;
+      // Nodes 2.0 sets `width` to the row width, which is not the node width.
+      const width = this.width || node.size[0];
       // If we've moved off the button while pressing, then consider us no longer pressing.
       if (
         this.mouseDowned &&
         (pos[0] < 15 ||
-          pos[0] > node.size[0] - 15 ||
+          pos[0] > width - 15 ||
           pos[1] < this.last_y ||
           pos[1] > this.last_y + LiteGraph.NODE_WIDGET_HEIGHT)
       ) {
@@ -305,13 +332,18 @@ export class RgthreeBetterTextWidget extends RgthreeBaseWidget<string> {
     }
   }
 
-  override mouse(event: CanvasPointerEvent, pos: Point, node: LGraphNode): boolean {
+  override onMouseDown(event: CanvasPointerEvent, pos: Point, node: LGraphNode): boolean {
     const canvas = app.canvas as TLGraphCanvas;
-    if (event.type == "pointerdown") {
-      canvas.prompt("Label", this.value, (v: string) => (this.value = v), event);
-      return true;
-    }
-    return false;
+    canvas.prompt(
+      "Label",
+      this.value,
+      (v: string) => {
+        this.value = v;
+        this.redraw();
+      },
+      event,
+    );
+    return true;
   }
 }
 
@@ -392,6 +424,7 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget<string> {
 
   private readonly widgetOptions: RgthreeLabelWidgetOptions = {};
   private posY: number = 0;
+  private drawnWidth: number = 0;
 
   constructor(name: string, widgetOptions?: RgthreeLabelWidgetOptions) {
     super(name);
@@ -410,6 +443,7 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget<string> {
     height: number,
   ) {
     this.posY = posY;
+    this.drawnWidth = width;
     ctx.save();
 
     let text = this.widgetOptions.text ?? this.name;
@@ -431,7 +465,7 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget<string> {
     ctx.textBaseline = "middle";
 
     if (this.widgetOptions.align === "center") {
-      ctx.fillText(text, node.size[0] / 2, midY);
+      ctx.fillText(text, width / 2, midY);
     } else {
       ctx.fillText(text, 15, midY);
     } // TODO(right);
@@ -440,7 +474,7 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget<string> {
 
     if (this.widgetOptions.actionLabel === "__PLUS_ICON__") {
       const plus = new Path2D(
-        `M${node.size[0] - 15 - 2} ${posY + 7} v4 h-4 v4 h-4 v-4 h-4 v-4 h4 v-4 h4 v4 h4 z`,
+        `M${width - 15 - 2} ${posY + 7} v4 h-4 v4 h-4 v-4 h-4 v-4 h4 v-4 h4 v4 h4 z`,
       );
       ctx.lineJoin = "round";
       ctx.lineCap = "round";
@@ -452,9 +486,8 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget<string> {
     ctx.restore();
   }
 
-  override mouse(event: CanvasPointerEvent, nodePos: Point, node: LGraphNode): boolean {
+  override onMouseDown(event: CanvasPointerEvent, nodePos: Point, node: LGraphNode): boolean {
     if (
-      event.type !== "pointerdown" ||
       isLowQuality() ||
       !this.widgetOptions.actionLabel ||
       !this.widgetOptions.actionCallback
@@ -463,7 +496,7 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget<string> {
     }
 
     const pos: Point = [nodePos[0], nodePos[1] - this.posY];
-    const rightX = node.size[0] - 15;
+    const rightX = this.drawnWidth - 15;
     if (pos[0] > rightX || pos[0] < rightX - 16) {
       return false;
     }
@@ -473,7 +506,7 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget<string> {
 }
 
 /** An invisible widget. */
-export class RgthreeInvisibleWidget<T extends ICustomWidget["value"]> extends RgthreeBaseWidget<T> {
+export class RgthreeInvisibleWidget<T extends IBaseWidget["value"]> extends RgthreeBaseWidget<T> {
   override readonly type = "custom";
 
   value: NotArray<T>;

@@ -76,7 +76,7 @@ export class BaseContextNode extends RgthreeBaseServerNode {
         if (!canConnect && slot === 0) {
             const ctrlKey = KEY_EVENT_SERVICE.ctrlKey;
             for (const [index, input] of (targetNode.inputs || []).entries()) {
-                if (input.link && !ctrlKey) {
+                if (targetNode.isInputConnected(index) && !ctrlKey) {
                     continue;
                 }
                 const thisOutputSlot = findMatchingIndexByTypeOrName(targetNode, input, this.outputs);
@@ -88,7 +88,7 @@ export class BaseContextNode extends RgthreeBaseServerNode {
         return null;
     }
     connectByTypeOutput(slot, sourceNode, sourceSlotType, optsIn) {
-        var _a, _b;
+        var _a;
         let canConnect = (_a = super.connectByTypeOutput) === null || _a === void 0 ? void 0 : _a.call(this, slot, sourceNode, sourceSlotType, optsIn);
         if (!super.connectByType) {
             canConnect = LGraphNode.prototype.connectByTypeOutput.call(this, slot, sourceNode, sourceSlotType, optsIn);
@@ -96,7 +96,7 @@ export class BaseContextNode extends RgthreeBaseServerNode {
         if (!canConnect && slot === 0) {
             const ctrlKey = KEY_EVENT_SERVICE.ctrlKey;
             for (const [index, output] of (sourceNode.outputs || []).entries()) {
-                if (((_b = output.links) === null || _b === void 0 ? void 0 : _b.length) && !ctrlKey) {
+                if (sourceNode.isOutputConnected(index) && !ctrlKey) {
                     continue;
                 }
                 const thisInputSlot = findMatchingIndexByTypeOrName(sourceNode, output, this.inputs);

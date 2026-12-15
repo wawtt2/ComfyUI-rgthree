@@ -2,10 +2,13 @@ import { app } from "../../scripts/app.js";
 import { RgthreeBaseVirtualNode } from "./base_node.js";
 import { NodeTypesString } from "./constants.js";
 import { rgthree } from "./rgthree.js";
+import { addVueNodeOverlay } from "./utils.js";
 export class Label extends RgthreeBaseVirtualNode {
     constructor(title = Label.title) {
         super(title);
         this.comfyClass = NodeTypesString.LABEL;
+        this.vueOverlayEl = null;
+        this.vueOverlaySignature = "";
         this.resizable = false;
         this.properties["fontSize"] = 12;
         this.properties["fontFamily"] = "Arial";
@@ -18,6 +21,48 @@ export class Label extends RgthreeBaseVirtualNode {
         this.color = "#fff0";
         this.bgcolor = "#fff0";
         this.onConstructed();
+        this.removeVueOverlay = addVueNodeOverlay(this, (el) => this.updateVueOverlay(el));
+    }
+    onRemoved() {
+        super.onRemoved();
+        this.removeVueOverlay();
+    }
+    updateVueOverlay(nodeEl) {
+        var _a;
+        var _b, _c, _d;
+        const fontSize = Math.max(this.getPropNumber("fontSize", 1), 1);
+        const padding = Number(this.properties["padding"]) || 0;
+        const text = ((_b = this.title) !== null && _b !== void 0 ? _b : "").replace(/\\n/g, "\n").replace(/\n*$/, "");
+        const signature = JSON.stringify([text, fontSize, this.properties["fontFamily"], this.properties["fontColor"], this.properties["textAlign"], this.properties["backgroundColor"], padding, this.properties["borderRadius"], this.properties["angle"]]);
+        if (signature === this.vueOverlaySignature && ((_a = this.vueOverlayEl) === null || _a === void 0 ? void 0 : _a.parentElement) === nodeEl) {
+            return;
+        }
+        this.vueOverlaySignature = signature;
+        if (!this.vueOverlayEl) {
+            this.vueOverlayEl = document.createElement("div");
+            this.vueOverlayEl.style.cssText =
+                "position:absolute;left:0;top:0;width:max-content;height:max-content;pointer-events:none;white-space:pre;";
+        }
+        if (this.vueOverlayEl.parentElement !== nodeEl) {
+            nodeEl.append(this.vueOverlayEl);
+        }
+        const style = this.vueOverlayEl.style;
+        style.font = `${fontSize}px ${(_c = this.properties["fontFamily"]) !== null && _c !== void 0 ? _c : "Arial"}`;
+        style.lineHeight = `${fontSize}px`;
+        style.color = this.getPropString("fontColor", "#ffffff");
+        style.textAlign = this.getPropString("textAlign", "left");
+        style.padding = `${padding}px`;
+        style.background = this.getPropString("backgroundColor", "") || "transparent";
+        style.borderRadius = `${Number(this.properties["borderRadius"]) || 0}px`;
+        style.transform = `rotate(${parseInt(String((_d = this.properties["angle"]) !== null && _d !== void 0 ? _d : 0)) || 0}deg)`;
+        this.vueOverlayEl.textContent = text;
+        const width = this.vueOverlayEl.offsetWidth;
+        const height = this.vueOverlayEl.offsetHeight;
+        if (width &&
+            height &&
+            (Math.abs(this.size[0] - width) > 0.5 || Math.abs(this.size[1] - height) > 0.5)) {
+            this.size = [width, height];
+        }
     }
     draw(ctx) {
         var _a, _b, _c, _d;

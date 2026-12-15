@@ -1,13 +1,13 @@
 import type {
   ComfyNodeDef,
   IContextMenuValue,
-  IFoundSlot,
   INodeInputSlot,
   INodeOutputSlot,
   ISlotType,
   LGraphNode,
   LLink,
 } from "@comfyorg/frontend";
+import type {FoundSlot} from "typings/comfy.js";
 
 import {app} from "scripts/app.js";
 import {
@@ -128,7 +128,7 @@ export class DynamicContextNode extends DynamicContextNodeBase {
     }
     const ioSlot = this.inputs[slotIndex]!;
     let cxn = null;
-    if (ioSlot.link != null) {
+    if (this.isInputConnected(slotIndex)) {
       cxn = followConnectionUntilType(this, IoDirection.INPUT, slotIndex, true);
     }
     if (cxn?.type && cxn?.name) {
@@ -168,7 +168,7 @@ export class DynamicContextNode extends DynamicContextNodeBase {
         }
         const input = inputs[index]!;
         if (!this.isOwnedInput(input.name)) {
-          if (input.link || this.outputs[index]?.links?.length) {
+          if (this.isInputConnected(index) || this.isOutputConnected(index)) {
             this.renameContextInput(index, input.name, true);
           } else {
             this.removeContextInput(index);
@@ -234,7 +234,7 @@ export class DynamicContextNode extends DynamicContextNodeBase {
     }
   }
 
-  override getSlotMenuOptions(slot: IFoundSlot): IContextMenuValue[] {
+  override getSlotMenuOptions(slot: FoundSlot): IContextMenuValue[] {
     const editable = this.isOwnedInput(slot.input!.name) && this.type !== "*";
     return [
       {

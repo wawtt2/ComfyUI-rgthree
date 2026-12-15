@@ -1,8 +1,8 @@
-import { app } from "../../scripts/app.js";
 import { BaseContextNode } from "./context.js";
 import { RgthreeBaseServerNode } from "./base_node.js";
 import { moveArrayItem, wait } from "../../rgthree/common/shared_utils.js";
 import { RgthreeInvisibleWidget } from "./utils_widgets.js";
+import { getInputLink, getOutputLinks, IoDirection } from "./utils.js";
 import { getContextOutputName, InputMutationOperation, } from "./services/context_service.js";
 import { SERVICE as CONTEXT_SERVICE } from "./services/context_service.js";
 const OWNED_PREFIX = "+";
@@ -83,6 +83,32 @@ export class DynamicContextNodeBase extends BaseContextNode {
     }
     addContextInput(name, type, slot = -1) {
         const inputs = this.getContextInputsList();
+        const captureLinks = (dir, fromSlot) => {
+            const count = (dir === IoDirection.INPUT ? inputs : this.outputs).length;
+            const captured = [];
+            for (let i = fromSlot; i < count; i++) {
+                const links = dir === IoDirection.INPUT
+                    ? [getInputLink(this, i)].filter((link) => !!link)
+                    : getOutputLinks(this, i);
+                if (links.length) {
+                    captured.push({ slot: i, links });
+                }
+            }
+            return captured.reverse();
+        };
+        const rekeyLinks = (captured, dir) => {
+            for (const { slot: oldSlot, links } of captured) {
+                for (const link of links) {
+                    if (dir === IoDirection.INPUT) {
+                        link.target_slot = oldSlot + 1;
+                    }
+                    else {
+                        link.origin_slot = oldSlot + 1;
+                    }
+                }
+            }
+        };
+        const shiftedInputLinks = slot > -1 ? captureLinks(IoDirection.INPUT, slot) : [];
         if (this.hasShadowInputs) {
             inputs.push({ name, type, link: null, boundingRect: [0, 0, 0, 0] });
         }
@@ -91,17 +117,20 @@ export class DynamicContextNodeBase extends BaseContextNode {
         }
         if (slot > -1) {
             moveArrayItem(inputs, inputs.length - 1, slot);
+            rekeyLinks(shiftedInputLinks, IoDirection.INPUT);
         }
         else {
             slot = inputs.length - 1;
         }
         if (type !== "*") {
+            const shiftedOutputLinks = slot > -1 ? captureLinks(IoDirection.OUTPUT, slot) : [];
             const output = this.addOutput(getContextOutputName(name), type);
             if (type === "COMBO" || String(type).includes(",") || Array.isArray(type)) {
                 output.widget = true;
             }
             if (slot > -1) {
                 moveArrayItem(this.outputs, this.outputs.length - 1, slot);
+                rekeyLinks(shiftedOutputLinks, IoDirection.OUTPUT);
             }
         }
         this.fixInputsOutputsLinkSlots();
@@ -154,23 +183,11 @@ export class DynamicContextNodeBase extends BaseContextNode {
         CONTEXT_SERVICE.onInputChanges(this, mutation);
     }
     fixInputsOutputsLinkSlots() {
-        if (!this.hasShadowInputs) {
-            const inputs = this.getContextInputsList();
-            for (let index = inputs.length - 1; index > 0; index--) {
-                const input = inputs[index];
-                if ((input === null || input === void 0 ? void 0 : input.link) != null) {
-                    app.graph.links[input.link].target_slot = index;
-                }
-            }
-        }
         const outputs = this.outputs;
         for (let index = outputs.length - 1; index > 0; index--) {
             const output = outputs[index];
             if (output) {
                 output.nameLocked = true;
-                for (const link of output.links || []) {
-                    app.graph.links[link].origin_slot = index;
-                }
             }
         }
     }

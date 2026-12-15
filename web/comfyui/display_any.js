@@ -9,9 +9,15 @@ app.registerExtension({
         if (nodeData.name === "Display Any (rgthree)" || nodeData.name === "Display Int (rgthree)") {
             const onNodeCreated = nodeType.prototype.onNodeCreated;
             nodeType.prototype.onNodeCreated = function () {
+                var _a;
                 onNodeCreated ? onNodeCreated.apply(this, []) : undefined;
-                this.showValueWidget = ComfyWidgets["STRING"](this, "output", ["STRING", { multiline: true }], app).widget;
-                this.showValueWidget.inputEl.readOnly = true;
+                const showValueWidget = ComfyWidgets["STRING"](this, "output", ["STRING", { multiline: true }], app).widget;
+                this.showValueWidget = showValueWidget;
+                const inputEl = (_a = showValueWidget.element) !== null && _a !== void 0 ? _a : showValueWidget.inputEl;
+                if (inputEl) {
+                    inputEl.readOnly = true;
+                }
+                showValueWidget.options.read_only = true;
                 this.showValueWidget.serializeValue = async (node, index) => {
                     const n = rgthree.getNodeFromInitialGraphToPromptSerializedWorkflowBecauseComfyUIBrokeStuff(node);
                     if (n) {

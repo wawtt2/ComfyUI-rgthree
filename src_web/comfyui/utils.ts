@@ -3,9 +3,8 @@ import type {
   LGraphCanvas as TLGraphCanvas,
   LLink,
   LGraph,
-  IContextMenuOptions,
-  ContextMenu,
   LGraphNode as TLGraphNode,
+  IBaseWidget,
   INodeSlot,
   INodeInputSlot,
   INodeOutputSlot,
@@ -14,7 +13,6 @@ import type {
   ISlotType,
   LGraphNodeConstructor,
   LGraphEventMode,
-  NodeProperty,
   LinkDirection,
   Point,
   ComfyApp,
@@ -24,7 +22,7 @@ import type {
   SubgraphNode,
   LinkId,
 } from "@comfyorg/frontend";
-import type {ComfyApiPrompt} from "typings/comfy";
+import type {ComfyApiPrompt, NodeProperty} from "typings/comfy";
 import type {Constructor} from "typings/rgthree";
 
 import {app} from "scripts/app.js";
@@ -160,42 +158,28 @@ export function addMenuItemOnExtraMenuOptions(
       ? config.subMenuOptions(node)
       : config.subMenuOptions;
 
-  menuOptions.splice(idx, 0, {
+  const item = {
     content: typeof config.name == "function" ? config.name(node) : config.name,
-    has_submenu: !!subMenuOptions?.length,
     isRgthree: true, // Mark it, so we can find it.
-    callback: (
-      value: IContextMenuValue,
-      _options: IContextMenuOptions,
-      event: MouseEvent,
-      parentMenu: ContextMenu | undefined,
-      _node: TLGraphNode,
-    ) => {
-      if (!!subMenuOptions?.length) {
-        new LiteGraph.ContextMenu(
-          subMenuOptions.map((option) => (option ? {content: option} : null)),
-          {
-            event,
-            parentMenu,
-            callback: (
-              subValue: IContextMenuValue,
-              _options: IContextMenuOptions,
-              _event: MouseEvent,
-              _parentMenu: ContextMenu | undefined,
-              _node: TLGraphNode,
-            ) => {
-              if (config.property) {
-                node.properties = node.properties || {};
-                node.properties[config.property] = config.prepareValue
-                  ? config.prepareValue(subValue!.content || "", node)
-                  : subValue!.content || "";
-              }
-              config.callback && config.callback(node, subValue?.content);
-            },
-          },
-        );
-        return;
-      }
+  } as IContextMenuValue;
+
+  // A declarative `submenu` is rendered by both the LiteGraph menu and the Nodes 2.0 (Vue) menu.
+  // Opening a `LiteGraph.ContextMenu` ourselves from a callback would only ever show the old menu.
+  if (subMenuOptions?.length) {
+    item.submenu = {
+      options: subMenuOptions.map((option) => (option ? {content: option} : null)),
+      callback: (subValue: IContextMenuValue) => {
+        if (config.property) {
+          node.properties = node.properties || {};
+          node.properties[config.property] = config.prepareValue
+            ? config.prepareValue(subValue!.content || "", node)
+            : subValue!.content || "";
+        }
+        config.callback && config.callback(node, subValue?.content);
+      },
+    };
+  } else {
+    item.callback = (value: IContextMenuValue) => {
       if (config.property) {
         node.properties = node.properties || {};
         node.properties[config.property] = config.prepareValue
@@ -203,8 +187,139 @@ export function addMenuItemOnExtraMenuOptions(
           : !node.properties[config.property];
       }
       config.callback && config.callback(node, value?.content);
+    };
+  }
+
+  menuOptions.splice(idx, 0, item);
+}
+
+/**
+ * Whether ComfyUI is rendering nodes with the Nodes 2.0 (Vue) renderer. Node level canvas drawing
+ * (`onDrawForeground`, etc.) does not run in that mode.
+ */
+export function isVueNodesMode() {
+  return !!(LiteGraph as any).vueNodesMode;
+}
+
+/** The currently selected nodes; the canvas' selection also holds groups and reroutes. */
+export function getSelectedNodes(canvas: TLGraphCanvas = app.canvas): TLGraphNode[] {
+  return [...canvas.selectedItems].filter((item): item is TLGraphNode => item instanceof LGraphNode);
+}
+
+/**
+ * The link connected to an input slot, or null. `input.link` is deprecated and is now a getter
+ * backed by ComfyUI's link store; this reads the same data without the deprecation warning.
+ */
+export function getInputLink(node: TLGraphNode, slot: number): LLink | null {
+  return node.graph ? node.getInputLink(slot) : null;
+}
+
+/**
+ * The links leaving an output slot. `output.links` is deprecated and is now a view backed by
+ * ComfyUI's link store; this reads the same data without the deprecation warning.
+ */
+export function getOutputLinks(node: TLGraphNode, slot: number): LLink[] {
+  const graph = node.graph;
+  if (!graph) {
+    return [];
+  }
+  const links: LLink[] = [];
+  for (const link of graph.links.values()) {
+    if (link.origin_id === node.id && link.origin_slot === slot) {
+      links.push(link);
+    }
+  }
+  return links;
+}
+
+let contextMenuWidget: {node: TLGraphNode; widget: IBaseWidget} | null = null;
+let isTrackingContextMenuWidget = false;
+
+/**
+ * Tracks the widget a context menu was opened on in the Nodes 2.0 renderer. That renderer does not
+ * ask the node about the widget (the LiteGraph renderer does, via `getSlotMenuOptions`), so we
+ * look at the DOM element that was right clicked.
+ */
+function trackContextMenuWidget() {
+  if (isTrackingContextMenuWidget) {
+    return;
+  }
+  isTrackingContextMenuWidget = true;
+  window.addEventListener(
+    "contextmenu",
+    (e) => {
+      contextMenuWidget = null;
+      const target = e.target instanceof Element ? e.target : null;
+      const widgetName = target?.closest("[data-widget-name]")?.getAttribute("data-widget-name");
+      const nodeId = target?.closest("[data-node-id]")?.getAttribute("data-node-id");
+      if (!widgetName || nodeId == null) {
+        return;
+      }
+      const node = getNodeById(nodeId as NodeId);
+      const widget = node?.widgets?.find((w) => w.name === widgetName);
+      if (node && widget) {
+        contextMenuWidget = {node, widget};
+      }
     },
-  } as IContextMenuValue);
+    true,
+  );
+  // A right click is preceded by a pointerdown, so clearing here leaves us with the widget that
+  // was just right clicked, and never a stale one.
+  window.addEventListener("pointerdown", () => (contextMenuWidget = null), true);
+}
+
+/**
+ * Returns the widget on `node` that the context menu currently being built was opened on, if any.
+ */
+export function getContextMenuWidget(node: TLGraphNode): IBaseWidget | null {
+  trackContextMenuWidget();
+  return contextMenuWidget?.node === node ? contextMenuWidget.widget : null;
+}
+
+type VueNodeOverlay = {
+  node: TLGraphNode;
+  update: (el: HTMLElement) => void;
+  el?: HTMLElement | null;
+};
+const vueNodeOverlays = new Set<VueNodeOverlay>();
+let vueNodeOverlayFrame = 0;
+
+/** The element Nodes 2.0 renders for a node, if it is currently rendered. */
+export function getVueNodeElement(node: TLGraphNode): HTMLElement | null {
+  // `data-node-type` is only on the real node element, not on node previews.
+  return document.querySelector<HTMLElement>(
+    `[data-node-id="${CSS.escape(String(node.id))}"][data-node-type]`,
+  );
+}
+
+function runVueNodeOverlays() {
+  vueNodeOverlayFrame = 0;
+  if (!vueNodeOverlays.size || !isVueNodesMode()) {
+    return;
+  }
+  for (const overlay of vueNodeOverlays) {
+    if (!overlay.el?.isConnected) {
+      overlay.el = getVueNodeElement(overlay.node);
+    }
+    if (overlay.el) {
+      overlay.update(overlay.el);
+    }
+  }
+  vueNodeOverlayFrame = requestAnimationFrame(runVueNodeOverlays);
+}
+
+/**
+ * Nodes 2.0 does not run node level canvas drawing (`onDrawForeground` & friends), so register a
+ * callback that is handed the node's own element every frame it is rendered, to keep a DOM overlay
+ * in sync. Returns a function that unregisters it.
+ */
+export function addVueNodeOverlay(node: TLGraphNode, update: (el: HTMLElement) => void) {
+  const overlay: VueNodeOverlay = {node, update};
+  vueNodeOverlays.add(overlay);
+  if (!vueNodeOverlayFrame) {
+    vueNodeOverlayFrame = requestAnimationFrame(runVueNodeOverlays);
+  }
+  return () => vueNodeOverlays.delete(overlay);
 }
 
 export function addConnectionLayoutSupport(
@@ -552,28 +667,23 @@ export function getConnectedNodesInfo(
   currentNode = currentNode || startNode;
   let rootNodes: ConnectedNodeInfo[] = [];
   if (startNode === currentNode || shouldPassThrough(currentNode, passThroughFollowing)) {
-    let linkIds: Array<LinkId | undefined | null>;
-
     slot = slot != null && slot > -1 ? slot : undefined;
+    let links: (LLink | null)[];
     if (dir == IoDirection.OUTPUT) {
-      if (slot != null) {
-        linkIds = [...(currentNode.outputs?.[slot]?.links || [])];
-      } else {
-        linkIds = currentNode.outputs?.flatMap((i) => i.links) || [];
+      const slotCount = slot != null ? slot + 1 : currentNode.outputs?.length || 0;
+      links = [];
+      for (let i = slot != null ? slot : 0; i < slotCount; i++) {
+        links.push(...getOutputLinks(currentNode, i));
       }
     } else {
-      if (slot != null) {
-        linkIds = [currentNode.inputs?.[slot]?.link];
-      } else {
-        linkIds = currentNode.inputs?.map((i) => i.link) || [];
+      const slotCount = slot != null ? slot + 1 : currentNode.inputs?.length || 0;
+      links = [];
+      for (let i = slot != null ? slot : 0; i < slotCount; i++) {
+        links.push(getInputLink(currentNode, i));
       }
     }
     const graph = currentNode.graph ?? app.graph;
-    for (const linkId of linkIds) {
-      let link: LLink | null = null;
-      if (typeof linkId == "number") {
-        link = graph.links[linkId] ?? null;
-      }
+    for (const link of links) {
       if (!link) {
         continue;
       }
@@ -582,7 +692,7 @@ export function getConnectedNodesInfo(
       const travelToSlot = dir == IoDirection.OUTPUT ? link.target_slot : link.origin_slot;
       originTravelFromSlot = originTravelFromSlot != null ? originTravelFromSlot : travelFromSlot;
       const originNode: TLGraphNode = graph.getNodeById(connectedId)!;
-      if (!link) {
+      if (!originNode) {
         console.error("No connected node found... weird");
         continue;
       }
@@ -590,7 +700,7 @@ export function getConnectedNodesInfo(
         console.log(
           `${startNode.title} (${startNode.id}) seems to have two links to ${originNode.title} (${
             originNode.id
-          }). One may be stale: ${linkIds.join(", ")}`,
+          }). One may be stale: ${links.map((l) => l?.id).join(", ")}`,
         );
       } else {
         // Add the node and, if it's a pass through, let's collect all its nodes as well.
@@ -641,10 +751,10 @@ export function followConnectionUntilType(
     if (!slots[slotNum]) {
       return null;
     }
-    type = getTypeFromSlot(slots[slotNum], dir, skipSelf);
+    type = getTypeFromSlot(node, slotNum, dir, skipSelf);
   } else {
-    for (const slot of slots) {
-      type = getTypeFromSlot(slot, dir, skipSelf);
+    for (let i = 0; i < slots.length; i++) {
+      type = getTypeFromSlot(node, i, dir, skipSelf);
       if (type) {
         break;
       }
@@ -657,25 +767,29 @@ export function followConnectionUntilType(
  * Gets the type from a slot. If the type is '*' then it will follow the node to find the next slot.
  */
 function getTypeFromSlot(
-  slot: INodeInputSlot | INodeOutputSlot | undefined,
+  node: TLGraphNode,
+  slotNum: number,
   dir: IoDirection,
   skipSelf = false,
 ): ConnectionType | null {
-  let graph = app.canvas.getCurrentGraph()!;
-  let type = slot?.type;
+  const graph = node.graph ?? app.canvas.getCurrentGraph()!;
+  const slot = (dir === IoDirection.OUTPUT ? node.outputs : node.inputs)?.[slotNum];
+  const type = slot?.type;
   if (!skipSelf && type != null && type != "*") {
     return {type: type as string, label: slot?.label, name: slot?.name};
   }
-  const links = getSlotLinks(slot);
-  for (const link of links) {
-    const connectedId = dir == IoDirection.OUTPUT ? link.link.target_id : link.link.origin_id;
-    const connectedSlotNum =
-      dir == IoDirection.OUTPUT ? link.link.target_slot : link.link.origin_slot;
+  const links = getSlotLinks(node, slotNum, dir);
+  for (const {link} of links) {
+    const connectedId = dir == IoDirection.OUTPUT ? link.target_id : link.origin_id;
+    const connectedSlotNum = dir == IoDirection.OUTPUT ? link.target_slot : link.origin_slot;
     const connectedNode: TLGraphNode = graph.getNodeById(connectedId)!;
+    if (!connectedNode) {
+      continue;
+    }
     // Reversed since if we're traveling down the output we want the connected node's input, etc.
     const connectedSlots =
       dir === IoDirection.OUTPUT ? connectedNode.inputs : connectedNode.outputs;
-    let connectedSlot = connectedSlots[connectedSlotNum];
+    const connectedSlot = connectedSlots[connectedSlotNum];
     if (connectedSlot?.type != null && connectedSlot?.type != "*") {
       return {
         type: connectedSlot.type as string,
@@ -736,17 +850,14 @@ export async function replaceNode(
   }[] = [];
   const graph = existingNode.graph || app.graph;
   for (const [index, output] of existingNode.outputs.entries()) {
-    for (const linkId of output.links || []) {
-      const link: LLink = graph.links[linkId]!;
-      if (!link) continue;
+    for (const link of getOutputLinks(existingNode, index)) {
       const targetNode = graph.getNodeById(link.target_id)!;
       links.push({node: newNode, slot: output.name, targetNode, targetSlot: link.target_slot});
     }
   }
   for (const [index, input] of existingNode.inputs.entries()) {
-    const linkId = input.link;
-    if (linkId) {
-      const link: LLink = graph.links[linkId]!;
+    const link = getInputLink(existingNode, index);
+    if (link) {
       const originNode = graph.getNodeById(link.origin_id)!;
       links.push({
         node: originNode,
@@ -891,29 +1002,20 @@ export function applyMixins(original: Constructor<TLGraphNode>, constructors: an
 }
 
 /**
- * Retruns a list of `{id: number, link: LLlink}` for a given input or output.
+ * Retruns a list of `{id: number, link: LLlink}` for a given input or output slot of a node.
  *
  * Obviously, for an input, this will be a max of one.
  */
-export function getSlotLinks(inputOrOutput?: INodeInputSlot | INodeOutputSlot | null) {
-  const links: {id: number; link: LLink}[] = [];
-  if (!inputOrOutput) {
-    return links;
-  }
-  if ((inputOrOutput as INodeOutputSlot).links?.length) {
-    const output = inputOrOutput as INodeOutputSlot;
-    for (const linkId of output.links || []) {
-      const link: LLink = (app.graph as LGraph).links[linkId]!;
-      if (link) {
-        links.push({id: linkId, link: link});
-      }
+export function getSlotLinks(node: TLGraphNode, slot: number, dir: IoDirection) {
+  const links: {id: LinkId; link: LLink}[] = [];
+  if (dir === IoDirection.OUTPUT) {
+    for (const link of getOutputLinks(node, slot)) {
+      links.push({id: link.id, link});
     }
-  }
-  if ((inputOrOutput as INodeInputSlot).link) {
-    const input = inputOrOutput as INodeInputSlot;
-    const link: LLink = (app.graph as LGraph).links[input.link!]!;
+  } else {
+    const link = getInputLink(node, slot);
     if (link) {
-      links.push({id: input.link!, link: link});
+      links.push({id: link.id, link});
     }
   }
   return links;
@@ -942,12 +1044,12 @@ export async function matchLocalSlotsToServer(
   let firstIndex = slots.findIndex((o, i) => i !== serverSlotNames.indexOf(o.name));
   if (firstIndex > -1) {
     // Have mismatches. First, let's go through and save all our links by name.
-    const links: {[key: string]: {id: number; link: LLink}[]} = {};
-    slots.map((slot) => {
+    const links: {[key: string]: {id: LinkId; link: LLink}[]} = {};
+    slots.map((slot, index) => {
       // There's a chance we have duplicate names on an upgrade, so we'll collect all links to one
       // name so we don't ovewrite our list per name.
       links[slot.name] = links[slot.name] || [];
-      links[slot.name]?.push(...getSlotLinks(slot));
+      links[slot.name]?.push(...getSlotLinks(node, index, direction));
     });
 
     // Now, go through and rearrange outputs by splicing
@@ -981,22 +1083,32 @@ export async function matchLocalSlotsToServer(
     }
 
     // Now, go through the link data again and make sure the origin_slot is the correct slot.
+    // Now, go through the link data again and make sure the origin_slot is the correct slot.
+    const toRekey: {link: LLink; slot: number}[] = [];
     for (const [name, slotLinks] of Object.entries(links)) {
-      let currentNodeSlot = slots.map((s) => s.name).indexOf(name);
+      const currentNodeSlot = slots.map((s) => s.name).indexOf(name);
       if (currentNodeSlot > -1) {
         for (const linkData of slotLinks) {
-          if (direction == IoDirection.INPUT) {
-            linkData.link.target_slot = currentNodeSlot;
-          } else {
-            linkData.link.origin_slot = currentNodeSlot;
-            // If our next node is a Reroute, then let's get it to update the type.
-            const nextNode = app.graph.getNodeById(linkData.link.target_id);
-            // (Check nextNode, as sometimes graphs seem to have very stale data and that node id
-            //  doesn't exist).
-            if (nextNode && (nextNode.constructor as any)?.type!.includes("Reroute")) {
-              (nextNode as any).stabilize && (nextNode as any).stabilize();
-            }
-          }
+          toRekey.push({link: linkData.link, slot: currentNodeSlot});
+        }
+      }
+    }
+    if (direction == IoDirection.INPUT) {
+      // An input can only hold one link, and the link store rejects a link landing on an input
+      // another link still occupies, so park them out of the way before moving them into place.
+      toRekey.forEach(({link}, index) => (link.target_slot = -1000 - index));
+    }
+    for (const {link, slot} of toRekey) {
+      if (direction == IoDirection.INPUT) {
+        link.target_slot = slot;
+      } else {
+        link.origin_slot = slot;
+        // If our next node is a Reroute, then let's get it to update the type.
+        const nextNode = (node.graph ?? app.graph).getNodeById(link.target_id);
+        // (Check nextNode, as sometimes graphs seem to have very stale data and that node id
+        //  doesn't exist).
+        if (nextNode && (nextNode.constructor as any)?.type!.includes("Reroute")) {
+          (nextNode as any).stabilize && (nextNode as any).stabilize();
         }
       }
     }

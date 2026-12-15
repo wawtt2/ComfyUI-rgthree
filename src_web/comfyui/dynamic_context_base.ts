@@ -1,10 +1,17 @@
-import type {ComfyNodeDef, INodeInputSlot, LGraphNodeConstructor, LinkId} from "@comfyorg/frontend";
+import type {
+  ComfyNodeDef,
+  INodeInputSlot,
+  LGraphNodeConstructor,
+  LLink,
+  LinkId,
+} from "@comfyorg/frontend";
 
 import {app} from "scripts/app.js";
 import {BaseContextNode} from "./context.js";
 import {RgthreeBaseServerNode} from "./base_node.js";
 import {moveArrayItem, wait} from "rgthree/common/shared_utils.js";
 import {RgthreeInvisibleWidget} from "./utils_widgets.js";
+import {getInputLink, getOutputLinks, IoDirection} from "./utils.js";
 import {
   getContextOutputName,
   InputMutation,
@@ -118,6 +125,36 @@ export class DynamicContextNodeBase extends BaseContextNode {
 
   addContextInput(name: string, type: string, slot = -1) {
     const inputs = this.getContextInputsList();
+    // ComfyUI's link store keys links by slot index, so the links on the slots that are about to
+    // shift have to be captured and re-keyed. They are re-keyed from the highest index down,
+    // because the store rejects a link landing on an index another link still occupies.
+    const captureLinks = (dir: IoDirection, fromSlot: number) => {
+      const count = (dir === IoDirection.INPUT ? inputs : this.outputs).length;
+      const captured: {slot: number; links: LLink[]}[] = [];
+      for (let i = fromSlot; i < count; i++) {
+        const links =
+          dir === IoDirection.INPUT
+            ? [getInputLink(this, i)].filter((link) => !!link)
+            : getOutputLinks(this, i);
+        if (links.length) {
+          captured.push({slot: i, links});
+        }
+      }
+      return captured.reverse();
+    };
+    const rekeyLinks = (captured: {slot: number; links: LLink[]}[], dir: IoDirection) => {
+      for (const {slot: oldSlot, links} of captured) {
+        for (const link of links) {
+          if (dir === IoDirection.INPUT) {
+            link.target_slot = oldSlot + 1;
+          } else {
+            link.origin_slot = oldSlot + 1;
+          }
+        }
+      }
+    };
+
+    const shiftedInputLinks = slot > -1 ? captureLinks(IoDirection.INPUT, slot) : [];
     if (this.hasShadowInputs) {
       inputs.push({name, type, link: null, boundingRect: [0,0,0,0]});
     } else {
@@ -125,16 +162,19 @@ export class DynamicContextNodeBase extends BaseContextNode {
     }
     if (slot > -1) {
       moveArrayItem(inputs, inputs.length - 1, slot);
+      rekeyLinks(shiftedInputLinks, IoDirection.INPUT);
     } else {
       slot = inputs.length - 1;
     }
     if (type !== "*") {
+      const shiftedOutputLinks = slot > -1 ? captureLinks(IoDirection.OUTPUT, slot) : [];
       const output = this.addOutput(getContextOutputName(name), type);
       if (type === "COMBO" || String(type).includes(",") || Array.isArray(type)) {
         (output as any).widget = true;
       }
       if (slot > -1) {
         moveArrayItem(this.outputs, this.outputs.length - 1, slot);
+        rekeyLinks(shiftedOutputLinks, IoDirection.OUTPUT);
       }
     }
     this.fixInputsOutputsLinkSlots();
@@ -191,23 +231,13 @@ export class DynamicContextNodeBase extends BaseContextNode {
   }
 
   fixInputsOutputsLinkSlots() {
-    if (!this.hasShadowInputs) {
-      const inputs = this.getContextInputsList();
-      for (let index = inputs.length - 1; index > 0; index--) {
-        const input = inputs[index]!;
-        if (input?.link != null) {
-          app.graph.links[input.link]!.target_slot = index;
-        }
-      }
-    }
+    // Links are re-keyed where the slots are moved (see `addContextInput`); all that's left is to
+    // keep the context outputs from being renamed.
     const outputs = this.outputs;
     for (let index = outputs.length - 1; index > 0; index--) {
       const output = outputs[index];
       if (output) {
         output.nameLocked = true;
-        for (const link of output.links || []) {
-          app.graph.links[link!]!.origin_slot = index;
-        }
       }
     }
   }

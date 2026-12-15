@@ -2,17 +2,16 @@ import {
   ComfyNodeDef,
   LGraphCanvas,
   LGraphNode,
-  CanvasMouseEvent,
+  CanvasPointerEvent,
   ISerialisedNode,
   Point,
-  CanvasPointerEvent,
 } from "@comfyorg/frontend";
 
 import {app} from "scripts/app.js";
 import {api} from "scripts/api.js";
 import {RgthreeBaseServerNode} from "./base_node.js";
 import {NodeTypesString} from "./constants.js";
-import {addConnectionLayoutSupport} from "./utils.js";
+import {addConnectionLayoutSupport, isVueNodesMode} from "./utils.js";
 import {RgthreeBaseHitAreas, RgthreeBaseWidget, RgthreeBaseWidgetBounds} from "./utils_widgets.js";
 import {measureText} from "./utils_canvas.js";
 
@@ -124,49 +123,70 @@ export class RgthreeImageComparer extends RgthreeBaseServerNode {
     ) as RgthreeImageComparerWidget;
     this.setSize(this.computeSize());
     this.setDirtyCanvas(true, true);
+    // Nodes 2.0 sends the pointer up to the widget's own canvas, which stops the event before it
+    // reaches the graph canvas, so we can't rely on the canvas' own pointer state to know when the
+    // pointer was released.
+    window.addEventListener("pointerup", this.onWindowPointerUp);
+    window.addEventListener("pointercancel", this.onWindowPointerUp);
   }
+
+  override onRemoved(): void {
+    super.onRemoved();
+    window.removeEventListener("pointerup", this.onWindowPointerUp);
+    window.removeEventListener("pointercancel", this.onWindowPointerUp);
+  }
+
+  private readonly onWindowPointerUp = () => this.setIsPointerDown(false);
 
   /**
    * Sets mouse as down or up based on param. If it's down, we also loop to check pointer is still
    * down. This is because LiteGraph doesn't fire `onMouseUp` every time there's a mouse up, so we
    * need to manually monitor `pointer_is_down` and, when it's no longer true, set mouse as up here.
+   *
+   * `pollCanvas` should only be used when the press came from the node itself (the LiteGraph
+   * renderer), since Nodes 2.0 presses land on the widget's canvas and never reach the graph canvas.
    */
-  private setIsPointerDown(down: boolean = this.isPointerDown) {
-    const newIsDown = down && !!app.canvas.pointer_is_down;
+  setIsPointerDown(down: boolean, pollCanvas = false) {
+    const newIsDown = down && (!pollCanvas || !!app.canvas.pointer_is_down);
     if (this.isPointerDown !== newIsDown) {
       this.isPointerDown = newIsDown;
+      this.imageIndex = newIsDown ? 1 : 0;
+      this.canvasWidget?.redraw();
       this.setDirtyCanvas(true, false);
     }
-    this.imageIndex = this.isPointerDown ? 1 : 0;
-    if (this.isPointerDown) {
+    if (pollCanvas && this.isPointerDown) {
       requestAnimationFrame(() => {
-        this.setIsPointerDown();
+        this.setIsPointerDown(this.isPointerDown, true);
       });
     }
   }
 
   override onMouseDown(event: CanvasPointerEvent, pos: Point, canvas: LGraphCanvas): boolean {
     super.onMouseDown?.(event, pos, canvas);
-    this.setIsPointerDown(true);
+    this.setIsPointerDown(true, true);
     return false;
   }
 
   override onMouseEnter(event: CanvasPointerEvent): void {
     super.onMouseEnter?.(event);
-    this.setIsPointerDown(!!app.canvas.pointer_is_down);
+    this.setIsPointerDown(!!app.canvas.pointer_is_down, true);
     this.isPointerOver = true;
+    this.canvasWidget?.redraw();
   }
 
   override onMouseLeave(event: CanvasPointerEvent): void {
     super.onMouseLeave?.(event);
     this.setIsPointerDown(false);
     this.isPointerOver = false;
+    this.canvasWidget?.redraw();
   }
 
   override onMouseMove(event: CanvasPointerEvent, pos: Point, canvas: LGraphCanvas): void {
     super.onMouseMove?.(event, pos, canvas);
     this.pointerOverPos = [...pos] as Point;
     this.imageIndex = this.pointerOverPos[0] > this.size[0] / 2 ? 1 : 0;
+    // Nodes 2.0 only repaints a widget's canvas when asked to.
+    this.canvasWidget?.redraw();
   }
 
   override getHelp(): string {
@@ -212,7 +232,8 @@ export class RgthreeImageComparer extends RgthreeBaseServerNode {
         <li>
           <p>
             <strong>Properties.</strong> You can change the following properties (by right-clicking
-            on the node, and select "Properties" or "Properties Panel" from the menu):
+            on the node, and select "Properties", "Properties Panel" or
+            "Properties Panel (rgthree)" from the menu):
           </p>
           <ul>
             <li><p>
@@ -315,14 +336,23 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget<RgthreeImageComparerW
       if (!sel.img) {
         sel.img = new Image();
         sel.img.src = sel.url;
+        // Nodes 2.0 only repaints a widget's canvas when asked to.
+        sel.img.addEventListener("load", () => this.redraw());
         this.node.imgs.push(sel.img);
       }
       sel.selected = true;
     }
     this.selected = selected;
+    this.redraw();
   }
 
-  draw(ctx: CanvasRenderingContext2D, node: RgthreeImageComparer, width: number, y: number) {
+  draw(
+    ctx: CanvasRenderingContext2D,
+    node: RgthreeImageComparer,
+    width: number,
+    y: number,
+    height: number,
+  ) {
     this.hitAreas = {};
     if (this.value.images.length > 2) {
       ctx.textAlign = "left";
@@ -342,7 +372,7 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget<RgthreeImageComparerW
         });
         x += width + spacing;
       }
-      x = (node.size[0] - (x - spacing)) / 2;
+      x = (width - (x - spacing)) / 2;
       for (const d of drawData) {
         ctx.fillStyle = d.img.selected ? "rgba(180, 180, 180, 1)" : "rgba(180, 180, 180, 0.5)";
         ctx.fillText(d.text, x, y);
@@ -356,18 +386,30 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget<RgthreeImageComparerW
       y += 20;
     }
 
+    // The LiteGraph renderer always passes the default widget height and draws the images in the
+    // rest of the node, while Nodes 2.0 hands us the height the widget was actually given.
+    const bottom = isVueNodesMode() ? y + height : node.size[1];
     if (node.properties?.["comparer_mode"] === "Click") {
-      this.drawImage(ctx, this.selected[this.node.isPointerDown ? 1 : 0], y);
+      this.drawImage(ctx, this.selected[this.node.isPointerDown ? 1 : 0], y, width, bottom);
     } else {
-      this.drawImage(ctx, this.selected[0], y);
+      this.drawImage(ctx, this.selected[0], y, width, bottom);
       if (node.isPointerOver) {
-        this.drawImage(ctx, this.selected[1], y, this.node.pointerOverPos[0]);
+        this.drawImage(ctx, this.selected[1], y, width, bottom, this.node.pointerOverPos[0]);
       }
     }
   }
 
+  override onMouseDown(event: CanvasPointerEvent, pos: Point, node: LGraphNode): boolean | void {
+    // Nodes 2.0 presses land here instead of on the node, which is what "Click" mode needs.
+    this.node.setIsPointerDown(true);
+  }
+
+  override onMouseUp(event: CanvasPointerEvent, pos: Point, node: LGraphNode): boolean | void {
+    this.node.setIsPointerDown(false);
+  }
+
   private onSelectionDown(
-    event: CanvasMouseEvent,
+    event: CanvasPointerEvent,
     pos: Point,
     node: LGraphNode,
     bounds?: RgthreeBaseWidgetBounds,
@@ -385,14 +427,15 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget<RgthreeImageComparerW
     ctx: CanvasRenderingContext2D,
     image: ComfyImageData | undefined,
     y: number,
+    nodeWidth: number,
+    bottom: number,
     cropX?: number,
   ) {
     if (!image?.img?.naturalWidth || !image?.img?.naturalHeight) {
       return;
     }
-    let [nodeWidth, nodeHeight] = this.node.size as [number, number];
     const imageAspect = image?.img.naturalWidth / image?.img.naturalHeight;
-    let height = nodeHeight - y;
+    let height = bottom - y;
     const widgetAspect = nodeWidth / height;
     let targetWidth, targetHeight;
     let offsetX = 0;
@@ -451,8 +494,13 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget<RgthreeImageComparerW
     ctx.restore();
   }
 
-  computeSize(width: number): Point {
-    return [width, 20];
+  /**
+   * The images fill whatever height the node has, so this is a growable widget. A `computeSize`
+   * would pin the row to a fixed height, which is all the LiteGraph renderer needs but would
+   * squash the images in Nodes 2.0.
+   */
+  computeLayoutSize() {
+    return {minHeight: 20, minWidth: 0};
   }
 
   override serializeValue(

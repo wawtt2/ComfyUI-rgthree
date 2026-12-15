@@ -85,7 +85,6 @@ def batch(*args):
   args = list(args)
   result = args.pop(0)
   is_latent = check_is_latent(result)
-  node = LatentBatch() if is_latent else ImageBatch()
 
   for arg in args:
     if is_latent != check_is_latent(arg):
@@ -93,8 +92,19 @@ def batch(*args):
         f'batch() error: Expecting "{"LATENT" if is_latent else "IMAGE"}"'
         f' but got "{"IMAGE" if is_latent else "LATENT"}".'
       )
-    result = node.batch(result, arg)[0]
+    result = batch_latent(result, arg) if is_latent else ImageBatch().batch(result, arg)[0]
   return result
+
+
+def batch_latent(samples1, samples2):
+  """Batches two latents using ComfyUI's LatentBatch node and returns the latent.
+
+  ComfyUI migrated LatentBatch to the V3 schema, which only exposes the `execute` class method
+  (returning an `io.NodeOutput`) instead of the old `batch` instance method.
+  """
+  if hasattr(LatentBatch, 'execute'):
+    return LatentBatch.execute(samples1, samples2).result[0]
+  return LatentBatch().batch(samples1, samples2)[0]
 
 
 _BUILTIN_FN_PREFIX = '__rgthreefn.'

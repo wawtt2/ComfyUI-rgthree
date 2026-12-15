@@ -163,7 +163,7 @@ class DynamicContextSwitchNode extends DynamicContextNodeBase {
     }
     while (this.outputs[i]) {
       const output = this.outputs[i];
-      if (output?.links?.length) {
+      if (output && this.isOutputConnected(i)) {
         output.rgthree_status = "ERROR";
         i++;
       } else {

@@ -30,7 +30,7 @@ app.registerExtension({
                     const [n, v] = logger.infoParts("Skipping context menu auto nesting for incompatible menu.");
                     (_d = console[n]) === null || _d === void 0 ? void 0 : _d.call(console, ...v);
                 }
-                return existingContextMenu.apply(this, [...arguments]);
+                return new existingContextMenu(...arguments);
             }
             const folders = {};
             const specialOps = [];
@@ -103,11 +103,11 @@ app.registerExtension({
             if (options.scale == null) {
                 options.scale = Math.max(((_h = app.canvas.ds) === null || _h === void 0 ? void 0 : _h.scale) || 1, 1);
             }
-            const oldCtrResponse = existingContextMenu.call(this, values, options);
+            const oldCtrResponse = new existingContextMenu(values, options);
             if (oldCtrResponse === null || oldCtrResponse === void 0 ? void 0 : oldCtrResponse.constructor) {
                 oldCtrResponse.constructor = LiteGraph.ContextMenu;
             }
-            return this;
+            return oldCtrResponse;
         };
     },
 });

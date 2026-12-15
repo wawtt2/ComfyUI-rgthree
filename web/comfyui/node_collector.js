@@ -1,5 +1,5 @@
 import { app } from "../../scripts/app.js";
-import { addConnectionLayoutSupport } from "./utils.js";
+import { addConnectionLayoutSupport, getInputLink, getOutputLinks } from "./utils.js";
 import { wait } from "../../rgthree/common/shared_utils.js";
 import { ComfyWidgets } from "../../scripts/widgets.js";
 import { BaseCollectorNode } from "./base_node_collector.js";
@@ -19,15 +19,20 @@ CollectorNode.type = NodeTypesString.NODE_COLLECTOR;
 CollectorNode.title = NodeTypesString.NODE_COLLECTOR;
 class CombinerNode extends CollectorNode {
     constructor(title = CombinerNode.title) {
+        var _a;
         super(title);
         const note = ComfyWidgets["STRING"](this, "last_seed", ["STRING", { multiline: true }], app).widget;
-        note.inputEl.value =
+        note.value =
             'The Node Combiner has been renamed to Node Collector. You can right-click and select "Update to Node Collector" to attempt to automatically update.';
-        note.inputEl.readOnly = true;
-        note.inputEl.style.backgroundColor = "#332222";
-        note.inputEl.style.fontWeight = "bold";
-        note.inputEl.style.fontStyle = "italic";
-        note.inputEl.style.opacity = "0.8";
+        const inputEl = (_a = note.element) !== null && _a !== void 0 ? _a : note.inputEl;
+        if (inputEl) {
+            inputEl.readOnly = true;
+            inputEl.style.backgroundColor = "#332222";
+            inputEl.style.fontWeight = "bold";
+            inputEl.style.fontStyle = "italic";
+            inputEl.style.opacity = "0.8";
+        }
+        note.options.read_only = true;
         this.getExtraMenuOptions = (canvas, options) => {
             options.splice(options.length - 1, 0, {
                 content: "‼️ Update to Node Collector",
@@ -59,18 +64,14 @@ async function updateCombinerToCollector(node) {
         const links = [];
         const graph = (node.graph || app.graph);
         for (const [index, output] of node.outputs.entries()) {
-            for (const linkId of output.links || []) {
-                const link = graph.links[linkId];
-                if (!link)
-                    continue;
+            for (const link of getOutputLinks(node, index)) {
                 const targetNode = graph.getNodeById(link.target_id);
                 links.push({ node: newNode, slot: index, targetNode, targetSlot: link.target_slot });
             }
         }
         for (const [index, input] of node.inputs.entries()) {
-            const linkId = input.link;
-            if (linkId) {
-                const link = graph.links[linkId];
+            const link = getInputLink(node, index);
+            if (link) {
                 const originNode = graph.getNodeById(link.origin_id);
                 links.push({
                     node: originNode,

@@ -82,7 +82,7 @@ export class DynamicContextNode extends DynamicContextNodeBase {
         }
         const ioSlot = this.inputs[slotIndex];
         let cxn = null;
-        if (ioSlot.link != null) {
+        if (this.isInputConnected(slotIndex)) {
             cxn = followConnectionUntilType(this, IoDirection.INPUT, slotIndex, true);
         }
         if ((cxn === null || cxn === void 0 ? void 0 : cxn.type) && (cxn === null || cxn === void 0 ? void 0 : cxn.name)) {
@@ -112,7 +112,6 @@ export class DynamicContextNode extends DynamicContextNodeBase {
         }
     }
     handleInputDisconnected(slotIndex) {
-        var _a, _b;
         const inputs = this.getContextInputsList();
         if (slotIndex === 0) {
             for (let index = inputs.length - 1; index > 0; index--) {
@@ -121,7 +120,7 @@ export class DynamicContextNode extends DynamicContextNodeBase {
                 }
                 const input = inputs[index];
                 if (!this.isOwnedInput(input.name)) {
-                    if (input.link || ((_b = (_a = this.outputs[index]) === null || _a === void 0 ? void 0 : _a.links) === null || _b === void 0 ? void 0 : _b.length)) {
+                    if (this.isInputConnected(index) || this.isOutputConnected(index)) {
                         this.renameContextInput(index, input.name, true);
                     }
                     else {

@@ -2,7 +2,7 @@ import { app } from "../../scripts/app.js";
 import { ComfyWidgets } from "../../scripts/widgets.js";
 import { SERVICE as KEY_EVENT_SERVICE } from "./services/key_events_services.js";
 import { LogLevel, rgthree } from "./rgthree.js";
-import { addHelpMenuItem } from "./utils.js";
+import { addHelpMenuItem, isVueNodesMode } from "./utils.js";
 import { RgthreeHelpDialog } from "../../rgthree/common/dialog.js";
 import { importIndividualNodesInnerOnDragDrop, importIndividualNodesInnerOnDragOver, } from "./feature_import_individual_nodes.js";
 import { defineProperty, findPrototypePropertyDescriptor, moveArrayItem, } from "../../rgthree/common/shared_utils.js";
@@ -132,14 +132,13 @@ export class RgthreeBaseNode extends LGraphNode {
         action;
     }
     removeWidget(widget) {
-        var _a;
+        var _a, _b;
         if (typeof widget === "number") {
-            widget = this.widgets[widget];
+            widget = (_a = this.widgets) === null || _a === void 0 ? void 0 : _a[widget];
         }
         if (!widget)
             return;
-        const canUseComfyUIRemoveWidget = false;
-        if (canUseComfyUIRemoveWidget && typeof super.removeWidget === "function") {
+        if (typeof super.removeWidget === "function") {
             super.removeWidget(widget);
         }
         else {
@@ -147,7 +146,7 @@ export class RgthreeBaseNode extends LGraphNode {
             if (index > -1) {
                 this.widgets.splice(index, 1);
             }
-            (_a = widget.onRemove) === null || _a === void 0 ? void 0 : _a.call(widget);
+            (_b = widget.onRemove) === null || _b === void 0 ? void 0 : _b.call(widget);
         }
     }
     replaceWidget(widgetOrSlot, newWidget) {
@@ -165,9 +164,8 @@ export class RgthreeBaseNode extends LGraphNode {
         }
     }
     defaultGetSlotMenuOptions(slot) {
-        var _a, _b;
         const menu_info = [];
-        if ((_b = (_a = slot === null || slot === void 0 ? void 0 : slot.output) === null || _a === void 0 ? void 0 : _a.links) === null || _b === void 0 ? void 0 : _b.length) {
+        if ((slot === null || slot === void 0 ? void 0 : slot.output) && this.isOutputConnected(slot.slot)) {
             menu_info.push({ content: "Disconnect Links", slot });
         }
         let inputOrOutput = slot.input || slot.output;
@@ -220,6 +218,12 @@ export class RgthreeBaseNode extends LGraphNode {
         const help = this.getHelp() || this.constructor.help;
         if (help) {
             addHelpMenuItem(this, help, options);
+        }
+        if (isVueNodesMode()) {
+            options.push(null, {
+                content: "Properties Panel (rgthree)",
+                callback: () => canvas.showShowNodePanel(this),
+            });
         }
         return [];
     }

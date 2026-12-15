@@ -5,13 +5,13 @@ import type {
   INodeOutputSlot,
   LGraphNode as TLGraphNode,
   ISlotType,
-  ConnectByTypeOptions,
   TWidgetType,
   IWidgetOptions,
   IWidget,
   IBaseWidget,
   WidgetTypeMap,
 } from "@comfyorg/frontend";
+import type {ConnectByTypeOptions} from "typings/comfy.js";
 
 import {app} from "scripts/app.js";
 import {RgthreeBaseVirtualNode} from "./base_node.js";
@@ -91,14 +91,14 @@ export class BaseAnyInputConnectedNode extends RgthreeBaseVirtualNode {
    */
   private stabilizeInputsOutputs(): boolean {
     let changed = false;
-    const hasEmptyInput = !this.inputs[this.inputs.length - 1]?.link;
+    const hasEmptyInput = !this.isInputConnected(this.inputs.length - 1);
     if (!hasEmptyInput) {
       this.addInput("", "*");
       changed = true;
     }
     for (let index = this.inputs.length - 2; index >= 0; index--) {
       const input = this.inputs[index]!;
-      if (!input.link) {
+      if (!this.isInputConnected(index)) {
         this.removeInput(index);
         changed = true;
       } else {
@@ -302,7 +302,7 @@ export class BaseAnyInputConnectedNode extends RgthreeBaseVirtualNode {
     optsIn?: ConnectByTypeOptions,
   ): LLink | null {
     const lastInput = this.inputs[this.inputs.length - 1];
-    if (!lastInput?.link && lastInput?.type === "*") {
+    if (!this.isInputConnected(this.inputs.length - 1) && lastInput?.type === "*") {
       var sourceSlot = sourceNode.findOutputSlotByType(sourceSlotType, false, true);
       return sourceNode.connect(sourceSlot, this, slot);
     }
@@ -342,7 +342,7 @@ LGraphNode.prototype.connectByType = function connectByType(
   // first...
   if (targetNode.inputs) {
     for (const [index, input] of targetNode.inputs.entries()) {
-      if (!input.link && input.type === "*") {
+      if (!targetNode.isInputConnected(index) && input.type === "*") {
         this.connect(slot, targetNode, index);
         return null;
       }

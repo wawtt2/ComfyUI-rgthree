@@ -59,13 +59,13 @@ class RgthreeSeed extends RgthreeBaseServerNode {
     onNodeCreated() {
         var _a;
         (_a = super.onNodeCreated) === null || _a === void 0 ? void 0 : _a.call(this);
-        for (const [i, w] of this.widgets.entries()) {
+        for (const w of [...this.widgets]) {
             if (w.name === "seed") {
                 this.seedWidget = w;
                 this.seedWidget.value = SPECIAL_SEED_RANDOM;
             }
             else if (w.name === "control_after_generate") {
-                this.widgets.splice(i, 1);
+                this.removeWidget(w);
             }
         }
         this.addWidget("button", "🎲 Randomize Each Time", "", () => {
@@ -111,19 +111,24 @@ class RgthreeSeed extends RgthreeBaseServerNode {
         return [];
     }
     addLastSeedValue() {
+        var _a;
         if (this.lastSeedValue)
             return;
-        this.lastSeedValue = ComfyWidgets["STRING"](this, "last_seed", ["STRING", { multiline: true }], app).widget;
-        this.lastSeedValue.inputEl.readOnly = true;
-        this.lastSeedValue.inputEl.style.fontSize = "0.75rem";
-        this.lastSeedValue.inputEl.style.textAlign = "center";
+        const widget = ComfyWidgets["STRING"](this, "last_seed", ["STRING", { multiline: true }], app).widget;
+        this.lastSeedValue = widget;
+        const inputEl = (_a = widget.element) !== null && _a !== void 0 ? _a : widget.inputEl;
+        if (inputEl) {
+            inputEl.readOnly = true;
+            inputEl.style.fontSize = "0.75rem";
+            inputEl.style.textAlign = "center";
+        }
+        widget.options.read_only = true;
         this.computeSize();
     }
     removeLastSeedValue() {
         if (!this.lastSeedValue)
             return;
-        this.lastSeedValue.inputEl.remove();
-        this.widgets.splice(this.widgets.indexOf(this.lastSeedValue), 1);
+        this.removeWidget(this.lastSeedValue);
         this.lastSeedValue = null;
         this.computeSize();
     }

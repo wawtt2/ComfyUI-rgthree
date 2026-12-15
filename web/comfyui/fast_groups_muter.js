@@ -197,7 +197,7 @@ export class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
             const onlyOne = this.getPropString(PROPERTY_RESTRICTION, '').includes(" one");
             let foundOne = false;
             for (const [index, widget] of this.widgets.entries()) {
-                let newValue = onlyOne && foundOne ? false : !widget.value;
+                let newValue = onlyOne && foundOne ? false : !widget.toggled;
                 foundOne = foundOne || newValue;
                 widget === null || widget === void 0 ? void 0 : widget.doModeChange(newValue, true);
             }
@@ -214,7 +214,8 @@ export class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
         <li>
           <p>
             <strong>Properties.</strong> You can change the following properties (by right-clicking
-            on the node, and select "Properties" or "Properties Panel" from the menu):
+            on the node, and select "Properties", "Properties Panel" or
+            "Properties Panel (rgthree)" from the menu):
           </p>
           <ul>
             <li><p>
@@ -313,6 +314,7 @@ class FastGroupsToggleRowWidget extends RgthreeBaseWidget {
         this.options = { on: "yes", off: "no" };
         this.type = "custom";
         this.label = "";
+        this.drawnWidth = 0;
         this.group = group;
         this.node = node;
     }
@@ -343,6 +345,7 @@ class FastGroupsToggleRowWidget extends RgthreeBaseWidget {
     }
     set toggled(value) {
         this.value.toggled = value;
+        this.redraw();
     }
     toggle(value) {
         value = value == null ? !this.toggled : value;
@@ -353,6 +356,7 @@ class FastGroupsToggleRowWidget extends RgthreeBaseWidget {
     }
     draw(ctx, node, width, posY, height) {
         var _a;
+        this.drawnWidth = width;
         const widgetData = drawNodeWidget(ctx, { size: [width, height], pos: [15, posY] });
         const showNav = ((_a = node.properties) === null || _a === void 0 ? void 0 : _a[PROPERTY_SHOW_NAV]) !== false;
         let currentX = widgetData.width - widgetData.margin;
@@ -403,7 +407,7 @@ class FastGroupsToggleRowWidget extends RgthreeBaseWidget {
     mouse(event, pos, node) {
         var _a, _b, _c;
         if (event.type == "pointerdown") {
-            if (((_a = node.properties) === null || _a === void 0 ? void 0 : _a[PROPERTY_SHOW_NAV]) !== false && pos[0] >= node.size[0] - 15 - 28 - 1) {
+            if (((_a = node.properties) === null || _a === void 0 ? void 0 : _a[PROPERTY_SHOW_NAV]) !== false && pos[0] >= this.drawnWidth - 15 - 28 - 1) {
                 const canvas = app.canvas;
                 const lowQuality = (((_b = canvas.ds) === null || _b === void 0 ? void 0 : _b.scale) || 1) <= 0.5;
                 if (!lowQuality) {

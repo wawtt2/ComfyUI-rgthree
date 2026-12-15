@@ -1,4 +1,4 @@
-import type {ComfyWorkflowJSON} from "@comfyorg/frontend";
+import type {ComfyWorkflowJSON} from "typings/comfy.js";
 import type {BadLinksData} from "../common/link_fixer.js";
 
 import {WorkflowLinkFixer} from "../common/link_fixer.js";

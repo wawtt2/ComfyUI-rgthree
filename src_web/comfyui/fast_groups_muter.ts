@@ -4,7 +4,7 @@ import type {
   LGraphCanvas as TLGraphCanvas,
   Size,
   LGraphGroup,
-  CanvasMouseEvent,
+  CanvasPointerEvent,
   Point,
 } from "@comfyorg/frontend";
 
@@ -268,7 +268,7 @@ export abstract class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
       let foundOne = false;
       for (const [index, widget] of this.widgets.entries()) {
         // If you have only one, then we'll stop at the first.
-        let newValue: boolean = onlyOne && foundOne ? false : !widget.value;
+        let newValue: boolean = onlyOne && foundOne ? false : !(widget as any).toggled;
         foundOne = foundOne || newValue;
         (widget as any)?.doModeChange(newValue, true);
       }
@@ -290,7 +290,8 @@ export abstract class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
         <li>
           <p>
             <strong>Properties.</strong> You can change the following properties (by right-clicking
-            on the node, and select "Properties" or "Properties Panel" from the menu):
+            on the node, and select "Properties", "Properties Panel" or
+            "Properties Panel (rgthree)" from the menu):
           </p>
           <ul>
             <li><p>
@@ -387,6 +388,8 @@ class FastGroupsToggleRowWidget extends RgthreeBaseWidget<{toggled: boolean}> {
   label: string = "";
   group: LGraphGroup;
   node: BaseFastGroupsModeChanger;
+  /** The width we were last drawn with; the row width in Nodes 2.0 is not the node width. */
+  private drawnWidth: number = 0;
 
   constructor(group: LGraphGroup, node: BaseFastGroupsModeChanger) {
     super("RGTHREE_TOGGLE_AND_NAV");
@@ -421,6 +424,8 @@ class FastGroupsToggleRowWidget extends RgthreeBaseWidget<{toggled: boolean}> {
   }
   set toggled(value: boolean) {
     this.value.toggled = value;
+    // Nodes 2.0 draws each widget on its own canvas, which only repaints when asked to.
+    this.redraw();
   }
 
   toggle(value?: boolean) {
@@ -438,6 +443,7 @@ class FastGroupsToggleRowWidget extends RgthreeBaseWidget<{toggled: boolean}> {
     posY: number,
     height: number,
   ) {
+    this.drawnWidth = width;
     const widgetData = drawNodeWidget(ctx, {size: [width, height], pos: [15, posY]});
 
     const showNav = node.properties?.[PROPERTY_SHOW_NAV] !== false;
@@ -504,9 +510,9 @@ class FastGroupsToggleRowWidget extends RgthreeBaseWidget<{toggled: boolean}> {
     return this.value;
   }
 
-  override mouse(event: CanvasMouseEvent, pos: Point, node: LGraphNode): boolean {
+  override mouse(event: CanvasPointerEvent, pos: Point, node: LGraphNode): boolean {
     if (event.type == "pointerdown") {
-      if (node.properties?.[PROPERTY_SHOW_NAV] !== false && pos[0] >= node.size[0] - 15 - 28 - 1) {
+      if (node.properties?.[PROPERTY_SHOW_NAV] !== false && pos[0] >= this.drawnWidth - 15 - 28 - 1) {
         const canvas = app.canvas as TLGraphCanvas;
         const lowQuality = (canvas.ds?.scale || 1) <= 0.5;
         if (!lowQuality) {

@@ -12,7 +12,7 @@ import type {
 } from "@comfyorg/frontend";
 
 import {app} from "scripts/app.js";
-import {addConnectionLayoutSupport} from "./utils.js";
+import {addConnectionLayoutSupport, getInputLink, getOutputLinks} from "./utils.js";
 import {wait} from "rgthree/common/shared_utils.js";
 import {ComfyWidgets} from "scripts/widgets.js";
 import {BaseCollectorNode} from "./base_node_collector.js";
@@ -54,13 +54,19 @@ class CombinerNode extends CollectorNode {
       ["STRING", {multiline: true}],
       app,
     ).widget;
-    note.inputEl!.value =
+    note.value =
       'The Node Combiner has been renamed to Node Collector. You can right-click and select "Update to Node Collector" to attempt to automatically update.';
-    note.inputEl!.readOnly = true;
-    note.inputEl!.style.backgroundColor = "#332222";
-    note.inputEl!.style.fontWeight = "bold";
-    note.inputEl!.style.fontStyle = "italic";
-    note.inputEl!.style.opacity = "0.8";
+    // `inputEl` was renamed to `element`; Nodes 2.0 renders its own textarea, which only honors
+    // the widget's `read_only` option.
+    const inputEl = (note as any).element ?? (note as any).inputEl;
+    if (inputEl) {
+      inputEl.readOnly = true;
+      inputEl.style.backgroundColor = "#332222";
+      inputEl.style.fontWeight = "bold";
+      inputEl.style.fontStyle = "italic";
+      inputEl.style.opacity = "0.8";
+    }
+    (note.options as any).read_only = true;
 
     this.getExtraMenuOptions = (
       canvas: LGraphCanvas,
@@ -109,17 +115,14 @@ async function updateCombinerToCollector(node: TLGraphNode) {
     const links: any[] = [];
     const graph = (node.graph || app.graph);
     for (const [index, output] of node.outputs.entries()) {
-      for (const linkId of output.links || []) {
-        const link: LLink = graph.links[linkId]!;
-        if (!link) continue;
+      for (const link of getOutputLinks(node, index)) {
         const targetNode = graph.getNodeById(link.target_id);
         links.push({node: newNode, slot: index, targetNode, targetSlot: link.target_slot});
       }
     }
     for (const [index, input] of node.inputs.entries()) {
-      const linkId = input.link;
-      if (linkId) {
-        const link: LLink = graph.links[linkId]!;
+      const link = getInputLink(node, index);
+      if (link) {
         const originNode = graph.getNodeById(link.origin_id);
         links.push({
           node: originNode,

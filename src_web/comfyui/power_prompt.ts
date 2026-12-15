@@ -1,7 +1,7 @@
 import type {ComfyNodeDef, LGraphNode, LGraphNodeConstructor} from "@comfyorg/frontend";
 
 import {app} from "scripts/app.js";
-import {addConnectionLayoutSupport} from "./utils.js";
+import {addConnectionLayoutSupport, getOutputLinks} from "./utils.js";
 import {PowerPrompt} from "./base_power_prompt.js";
 import {NodeTypesString} from "./constants.js";
 
@@ -28,13 +28,9 @@ app.registerExtension({
         // If the first output is STRING, then it's the text output from the initial launch.
         // Let's port it to the new
         if (node.outputs[0]!.type === "STRING") {
-          if (node.outputs[0]!.links) {
-            node.outputs[3]!.links = node.outputs[3]!.links || [];
-            for (const link of node.outputs[0]!.links) {
-              node.outputs[3]!.links.push(link);
-              (node.graph || app.graph).links[link]!.origin_slot = 3;
-            }
-            node.outputs[0]!.links = null;
+          // Move the links over to the text output, keeping each link (and its reroutes) intact.
+          for (const link of getOutputLinks(node, 0)) {
+            link.origin_slot = 3;
           }
           node.outputs[0]!.type = nodeData!.output![0] as string;
           node.outputs[0]!.name = nodeData!.output_name![0] || (node.outputs[0]!.type as string);

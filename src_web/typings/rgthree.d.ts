@@ -1,11 +1,10 @@
 /**
  * Typings specific to rgthree-comfy.
  */
-import type { LGraphNode } from "@comfyorg/frontend";
-import type { CanvasMouseEvent } from "@comfyorg/litegraph/dist/types/events.js";
+import type { CanvasPointerEvent, LGraphNode } from "@comfyorg/frontend";
 import type { RgthreeBaseNode, RgthreeBaseVirtualNode } from '../comfyui/base_node.js'
 
-export type AdjustedMouseCustomEvent = CustomEvent<{ originalEvent: CanvasMouseEvent }>;
+export type AdjustedMouseCustomEvent = CustomEvent<{ originalEvent: CanvasPointerEvent }>;
 
 export type Constructor<T> = new(...args: any[]) => T;
 

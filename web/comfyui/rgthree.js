@@ -5,12 +5,11 @@ import { SERVICE as BOOKMARKS_SERVICE } from "./services/bookmarks_services.js";
 import { SERVICE as KEY_EVENT_SERVICE } from "./services/key_events_services.js";
 import { WorkflowLinkFixer } from "../../rgthree/common/link_fixer.js";
 import { injectCss, wait } from "../../rgthree/common/shared_utils.js";
-import { replaceNode, waitForCanvas, waitForGraph } from "./utils.js";
+import { replaceNode, getSelectedNodes, waitForCanvas, waitForGraph } from "./utils.js";
 import { NodeTypesString, addRgthree, getNodeTypeStrings } from "./constants.js";
 import { rgthreeApi } from "../../rgthree/common/rgthree_api.js";
 import { RgthreeProgressBar } from "../../rgthree/common/progress_bar.js";
 import { RgthreeConfigDialog } from "./config.js";
-import { iconGear, iconNode, iconReplace, iconStarFilled, logoRgthree, } from "../../rgthree/common/media/svgs.js";
 import { createElement, queryAll, query } from "../../rgthree/common/utils_dom.js";
 export var LogLevel;
 (function (LogLevel) {
@@ -218,16 +217,11 @@ class Rgthree extends EventTarget {
                     var _a;
                     LiteGraph.closeAllContextMenus();
                     if (e.button == 2) {
-                        const canvas = await waitForCanvas();
-                        const menu = new LiteGraph.ContextMenu(this.getRgthreeIContextMenuValues(), {
+                        new LiteGraph.ContextMenu(this.getRgthreeIContextMenuValues(), {
                             title: "rgthree-comfy",
                             left: e.clientX,
                             top: 5,
                         });
-                        const titleEl = query(".litemenu-title", menu.root);
-                        if (titleEl) {
-                            titleEl.innerHTML = `<div class="rgthree-contextmenu-item rgthree-contextmenu-title-rgthree-comfy">${logoRgthree} rgthree-comfy</div>`;
-                        }
                         return;
                     }
                     if (e.button == 0) {
@@ -294,7 +288,7 @@ class Rgthree extends EventTarget {
         LGraphCanvas.prototype.copyToClipboard = function (items) {
             rgthree.canvasCurrentlyCopyingToClipboard = true;
             rgthree.canvasCurrentlyCopyingToClipboardWithMultipleNodes =
-                Object.values(items || this.selected_nodes || []).length > 1;
+                [...(items !== null && items !== void 0 ? items : this.selectedItems)].length > 1;
             const value = copyToClipboard.apply(this, [...arguments]);
             rgthree.canvasCurrentlyCopyingToClipboard = false;
             rgthree.canvasCurrentlyCopyingToClipboardWithMultipleNodes = false;
@@ -357,7 +351,7 @@ class Rgthree extends EventTarget {
                 options.push(null);
                 options.push(null);
                 options.push({
-                    content: logoRgthree + `rgthree-comfy`,
+                    content: `rgthree-comfy`,
                     className: "rgthree-contextmenu-item rgthree-contextmenu-main-item-rgthree-comfy",
                     submenu: {
                         options: that.getRgthreeIContextMenuValues(),
@@ -385,7 +379,7 @@ class Rgthree extends EventTarget {
     }
     getRgthreeIContextMenuValues() {
         const [canvas, graph] = [app.canvas, app.canvas.getCurrentGraph()];
-        const selectedNodes = Object.values(canvas.selected_nodes || {});
+        const selectedNodes = getSelectedNodes(canvas);
         let rerouteNodes = [];
         if (selectedNodes.length) {
             rerouteNodes = selectedNodes.filter((n) => n.type === "Reroute");
@@ -403,7 +397,7 @@ class Rgthree extends EventTarget {
                 className: "rgthree-contextmenu-item rgthree-contextmenu-label",
             },
             {
-                content: iconNode + "All",
+                content: "All",
                 className: "rgthree-contextmenu-item",
                 has_submenu: true,
                 submenu: {
@@ -429,7 +423,7 @@ class Rgthree extends EventTarget {
                 className: "rgthree-contextmenu-item rgthree-contextmenu-label",
             },
             {
-                content: iconGear + "Settings (rgthree-comfy)",
+                content: "Settings (rgthree-comfy)",
                 disabled: !!this.settingsDialog,
                 className: "rgthree-contextmenu-item",
                 callback: (...args) => {
@@ -440,7 +434,7 @@ class Rgthree extends EventTarget {
                 },
             },
             {
-                content: iconReplace + ` Convert ${rerouteLabel} Reroutes`,
+                content: `Convert ${rerouteLabel} Reroutes`,
                 disabled: !rerouteNodes.length,
                 className: "rgthree-contextmenu-item",
                 callback: (...args) => {
@@ -467,7 +461,7 @@ class Rgthree extends EventTarget {
                 className: "rgthree-contextmenu-item rgthree-contextmenu-label",
             },
             {
-                content: iconStarFilled + "Star on Github",
+                content: "Star on Github",
                 className: "rgthree-contextmenu-item rgthree-contextmenu-github",
                 callback: (...args) => {
                     window.open("https://github.com/rgthree/rgthree-comfy", "_blank");
@@ -550,7 +544,7 @@ class Rgthree extends EventTarget {
                 workflow: prompt.workflow,
                 output: prompt.output,
             });
-            const response = apiQueuePrompt.apply(app, [index, prompt, ...args]);
+            const response = apiQueuePrompt.apply(api, [index, prompt, ...args]);
             rgthree.dispatchCustomEvent("comfy-api-queue-prompt-end");
             return response;
         };
@@ -641,7 +635,7 @@ class Rgthree extends EventTarget {
     getNodeFromInitialGraphToPromptSerializedWorkflowBecauseComfyUIBrokeStuff(node) {
         var _a, _b;
         var _c;
-        return ((_c = (_b = (_a = this.initialGraphToPromptSerializedWorkflowBecauseComfyUIBrokeStuff) === null || _a === void 0 ? void 0 : _a.nodes) === null || _b === void 0 ? void 0 : _b.find((n) => n.id === node.id)) !== null && _c !== void 0 ? _c : null);
+        return ((_c = (_b = (_a = this.initialGraphToPromptSerializedWorkflowBecauseComfyUIBrokeStuff) === null || _a === void 0 ? void 0 : _a.nodes) === null || _b === void 0 ? void 0 : _b.find((n) => String(n.id) === String(node.id))) !== null && _c !== void 0 ? _c : null);
     }
     async showMessage(data) {
         let container = document.querySelector(".rgthree-top-messages-container");

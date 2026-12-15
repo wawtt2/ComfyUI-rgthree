@@ -54,7 +54,8 @@ app.registerExtension({
           );
           console[n]?.(...v);
         }
-        return existingContextMenu.apply(this as any, [...arguments] as any);
+        // `ContextMenu` is a class now, so it cannot be called with `apply`.
+        return new (existingContextMenu as any)(...(arguments as any));
       }
 
       const folders: {[key: string]: IContextMenuValue[]} = {};
@@ -140,7 +141,7 @@ app.registerExtension({
         options.scale = Math.max(app.canvas.ds?.scale || 1, 1);
       }
 
-      const oldCtrResponse = existingContextMenu.call(this as any, values, options as any);
+      const oldCtrResponse = new (existingContextMenu as any)(values, options as any);
       // For some reason, LiteGraph calls submenus with "this.constructor" which no longer allows
       // us to continue building deep nesting, as well as skips many other extensions (even
       // ComfyUI's core extensions like translations) from working on submenus. It also removes
@@ -150,7 +151,8 @@ app.registerExtension({
       if ((oldCtrResponse as any)?.constructor) {
         (oldCtrResponse as any).constructor = LiteGraph.ContextMenu;
       }
-      return this;
+      // Return the real menu so callers (and submenus) get the actual `ContextMenu` instance.
+      return oldCtrResponse;
     };
   },
 });

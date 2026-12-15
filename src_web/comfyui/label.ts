@@ -2,13 +2,14 @@ import type {
   LGraphCanvas as TLGraphCanvas,
   LGraphNode,
   Point,
-  CanvasMouseEvent,
+  CanvasPointerEvent,
 } from "@comfyorg/frontend";
 
 import {app} from "scripts/app.js";
 import {RgthreeBaseVirtualNode} from "./base_node.js";
 import {NodeTypesString} from "./constants.js";
 import {rgthree} from "./rgthree.js";
+import {addVueNodeOverlay} from "./utils.js";
 
 /**
  * A label node that allows you to put floating text anywhere on the graph. The text is the `Title`
@@ -60,6 +61,62 @@ export class Label extends RgthreeBaseVirtualNode {
     this.bgcolor = "#fff0";
 
     this.onConstructed();
+    this.removeVueOverlay = addVueNodeOverlay(this, (el) => this.updateVueOverlay(el));
+  }
+
+  private readonly removeVueOverlay: () => void;
+  private vueOverlayEl: HTMLElement | null = null;
+  private vueOverlaySignature = "";
+
+  override onRemoved(): void {
+    super.onRemoved();
+    this.removeVueOverlay();
+  }
+
+  /**
+   * Nodes 2.0 does not run the canvas drawing above, so we render the label into the node's own
+   * element instead. The element must not take pointer events so the label can still be dragged
+   * (and clicked through when pinned).
+   */
+  private updateVueOverlay(nodeEl: HTMLElement) {
+    const fontSize = Math.max(this.getPropNumber("fontSize", 1), 1);
+    const padding = Number(this.properties["padding"]) || 0;
+    const text = (this.title ?? "").replace(/\\n/g, "\n").replace(/\n*$/, "");
+    const signature = JSON.stringify([text, fontSize, this.properties["fontFamily"], this.properties["fontColor"], this.properties["textAlign"], this.properties["backgroundColor"], padding, this.properties["borderRadius"], this.properties["angle"]]);
+    if (signature === this.vueOverlaySignature && this.vueOverlayEl?.parentElement === nodeEl) {
+      return;
+    }
+    this.vueOverlaySignature = signature;
+
+    if (!this.vueOverlayEl) {
+      this.vueOverlayEl = document.createElement("div");
+      this.vueOverlayEl.style.cssText =
+        "position:absolute;left:0;top:0;width:max-content;height:max-content;pointer-events:none;white-space:pre;";
+    }
+    if (this.vueOverlayEl.parentElement !== nodeEl) {
+      nodeEl.append(this.vueOverlayEl);
+    }
+    const style = this.vueOverlayEl.style;
+    style.font = `${fontSize}px ${this.properties["fontFamily"] ?? "Arial"}`;
+    style.lineHeight = `${fontSize}px`;
+    style.color = this.getPropString("fontColor", "#ffffff");
+    style.textAlign = this.getPropString("textAlign", "left");
+    style.padding = `${padding}px`;
+    style.background = this.getPropString("backgroundColor", "") || "transparent";
+    style.borderRadius = `${Number(this.properties["borderRadius"]) || 0}px`;
+    style.transform = `rotate(${parseInt(String(this.properties["angle"] ?? 0)) || 0}deg)`;
+    this.vueOverlayEl.textContent = text;
+
+    // Size the node to the label, like the canvas drawing does.
+    const width = this.vueOverlayEl.offsetWidth;
+    const height = this.vueOverlayEl.offsetHeight;
+    if (
+      width &&
+      height &&
+      (Math.abs(this.size[0] - width) > 0.5 || Math.abs(this.size[1] - height) > 0.5)
+    ) {
+      this.size = [width, height];
+    }
   }
 
   draw(ctx: CanvasRenderingContext2D) {
@@ -119,7 +176,7 @@ export class Label extends RgthreeBaseVirtualNode {
     ctx.restore();
   }
 
-  override onDblClick(event: CanvasMouseEvent, pos: Point, canvas: TLGraphCanvas) {
+  override onDblClick(event: CanvasPointerEvent, pos: Point, canvas: TLGraphCanvas) {
     // Since everything we can do here is in the properties, let's pop open the properties panel.
     LGraphCanvas.active_canvas.showShowNodePanel(this as LGraphNode);
   }

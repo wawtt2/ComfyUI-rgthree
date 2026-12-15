@@ -1,5 +1,5 @@
 import { app } from "../../scripts/app.js";
-import { addConnectionLayoutSupport } from "./utils.js";
+import { addConnectionLayoutSupport, getOutputLinks } from "./utils.js";
 import { PowerPrompt } from "./base_power_prompt.js";
 import { NodeTypesString } from "./constants.js";
 let nodeData = null;
@@ -23,13 +23,8 @@ app.registerExtension({
         if (node.type === NodeTypesString.POWER_PROMPT) {
             setTimeout(() => {
                 if (node.outputs[0].type === "STRING") {
-                    if (node.outputs[0].links) {
-                        node.outputs[3].links = node.outputs[3].links || [];
-                        for (const link of node.outputs[0].links) {
-                            node.outputs[3].links.push(link);
-                            (node.graph || app.graph).links[link].origin_slot = 3;
-                        }
-                        node.outputs[0].links = null;
+                    for (const link of getOutputLinks(node, 0)) {
+                        link.origin_slot = 3;
                     }
                     node.outputs[0].type = nodeData.output[0];
                     node.outputs[0].name = nodeData.output_name[0] || node.outputs[0].type;

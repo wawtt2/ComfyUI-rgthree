@@ -3,7 +3,7 @@ var _b;
 import { app } from "../../scripts/app.js";
 import { rgthreeConfig } from "../../rgthree/config.js";
 import { rgthree } from "./rgthree.js";
-import { IoDirection, LAYOUT_CLOCKWISE, LAYOUT_LABEL_OPPOSITES, LAYOUT_LABEL_TO_DATA, addConnectionLayoutSupport, addMenuItem, getSlotLinks, isValidConnection, setConnectionsLayout, waitForCanvas, } from "./utils.js";
+import { IoDirection, LAYOUT_CLOCKWISE, LAYOUT_LABEL_OPPOSITES, LAYOUT_LABEL_TO_DATA, addConnectionLayoutSupport, addMenuItem, addVueNodeOverlay, getInputLink, getOutputLinks, getSlotLinks, isValidConnection, setConnectionsLayout, waitForCanvas, } from "./utils.js";
 import { SERVICE as KEY_EVENT_SERVICE } from "./services/key_events_services.js";
 import { wait } from "../../rgthree/common/shared_utils.js";
 import { RgthreeBaseVirtualNode } from "./base_node.js";
@@ -272,7 +272,28 @@ class RerouteNode extends RgthreeBaseVirtualNode {
                 initialNodePos: [-1, -1],
             },
         };
+        this.vueOverlayEl = null;
         this.onConstructed();
+        this.removeVueOverlay = addVueNodeOverlay(this, (el) => this.updateVueOverlay(el));
+    }
+    updateVueOverlay(nodeEl) {
+        var _a, _b, _c;
+        const text = ((_a = this.properties) === null || _a === void 0 ? void 0 : _a["showLabel"])
+            ? String(this.title && this.title !== RerouteNode.title ? this.title : ((_c = (_b = this.outputs) === null || _b === void 0 ? void 0 : _b[0]) === null || _c === void 0 ? void 0 : _c.type) || "")
+            : "";
+        if (!this.vueOverlayEl) {
+            this.vueOverlayEl = document.createElement("div");
+            this.vueOverlayEl.style.cssText =
+                "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;" +
+                    "pointer-events:none;white-space:nowrap;overflow:hidden;color:#888;";
+        }
+        if (this.vueOverlayEl.parentElement !== nodeEl) {
+            nodeEl.append(this.vueOverlayEl);
+        }
+        if (this.vueOverlayEl.textContent !== text) {
+            this.vueOverlayEl.textContent = text;
+        }
+        this.vueOverlayEl.style.font = `${Math.min(14, (this.size[1] * 0.65) | 0)}px Arial`;
     }
     onConstructed() {
         var _a;
@@ -306,18 +327,15 @@ class RerouteNode extends RgthreeBaseVirtualNode {
         return cloned;
     }
     onConnectionsChange(type, _slotIndex, connected, _link_info, _ioSlot) {
+        var _a;
         if (connected && type === LiteGraph.OUTPUT) {
-            const types = new Set(this.outputs[0].links.map((l) => { var _a; return (_a = app.graph.links[l]) === null || _a === void 0 ? void 0 : _a.type; }).filter((t) => t && t !== "*"));
+            const links = getOutputLinks(this, 0);
+            const types = new Set(links.map((l) => l.type).filter((t) => t && t !== "*"));
             if (types.size > 1) {
-                const linksToDisconnect = [];
-                for (let i = 0; i < this.outputs[0].links.length - 1; i++) {
-                    const linkId = this.outputs[0].links[i];
-                    const link = app.graph.links[linkId];
-                    linksToDisconnect.push(link);
-                }
-                for (const link of linksToDisconnect) {
-                    const node = app.graph.getNodeById(link.target_id);
-                    node.disconnectInput(link.target_slot);
+                const graph = (_a = this.graph) !== null && _a !== void 0 ? _a : app.graph;
+                for (const link of links.slice(0, -1)) {
+                    const node = graph.getNodeById(link.target_id);
+                    node === null || node === void 0 ? void 0 : node.disconnectInput(link.target_slot);
                 }
             }
         }
@@ -353,11 +371,11 @@ class RerouteNode extends RgthreeBaseVirtualNode {
     }
     disconnectInput(slot) {
         var _a;
-        if (rgthree.replacingReroute != null && ((_a = this.inputs[0]) === null || _a === void 0 ? void 0 : _a.link)) {
-            const graph = app.graph;
-            const link = graph.links[this.inputs[0].link];
+        if (rgthree.replacingReroute != null) {
+            const graph = (_a = this.graph) !== null && _a !== void 0 ? _a : app.graph;
+            const link = getInputLink(this, 0);
             const node = (link === null || link === void 0 ? void 0 : link.origin_id) != null ? graph.getNodeById(link.origin_id) : null;
-            if (rgthree.replacingReroute !== (node === null || node === void 0 ? void 0 : node.id)) {
+            if (link && rgthree.replacingReroute !== (node === null || node === void 0 ? void 0 : node.id)) {
                 return false;
             }
         }
@@ -376,8 +394,8 @@ class RerouteNode extends RgthreeBaseVirtualNode {
         return this.schedulePromise;
     }
     stabilize() {
-        var _a, _b, _c, _d, _e, _f, _g, _h;
-        var _j, _k, _l, _m;
+        var _a, _b, _c, _d, _e, _f, _g;
+        var _h, _j, _k, _l, _m, _o;
         if (this.configuring) {
             return;
         }
@@ -389,12 +407,12 @@ class RerouteNode extends RgthreeBaseVirtualNode {
         let inputNodeOutputSlot = null;
         while (currentNode) {
             updateNodes.unshift(currentNode);
-            const linkId = (_a = currentNode.inputs[0]) === null || _a === void 0 ? void 0 : _a.link;
-            if (linkId != null) {
-                const link = app.graph.links[linkId];
-                const node = app.graph.getNodeById(link.origin_id);
+            const graph = (_h = currentNode.graph) !== null && _h !== void 0 ? _h : app.graph;
+            const link = getInputLink(currentNode, 0);
+            if (link) {
+                const node = graph.getNodeById(link.origin_id);
                 if (!node) {
-                    app.graph.removeLink(linkId);
+                    graph.removeLink(link.id);
                     currentNode = null;
                     break;
                 }
@@ -428,13 +446,10 @@ class RerouteNode extends RgthreeBaseVirtualNode {
         let outputWidget = null;
         while (nodes.length) {
             currentNode = nodes.pop();
-            const outputs = (currentNode.outputs ? currentNode.outputs[0].links : []) || [];
-            if (outputs.length) {
-                for (const linkId of outputs) {
-                    const link = app.graph.links[linkId];
-                    if (!link)
-                        continue;
-                    const node = app.graph.getNodeById(link.target_id);
+            const graph = (_l = currentNode.graph) !== null && _l !== void 0 ? _l : app.graph;
+            for (const link of getOutputLinks(currentNode, 0)) {
+                {
+                    const node = graph.getNodeById(link.target_id);
                     if (!node)
                         continue;
                     const type = node.constructor.type;
@@ -443,7 +458,7 @@ class RerouteNode extends RgthreeBaseVirtualNode {
                         updateNodes.push(node);
                     }
                     else {
-                        const output = (_l = (_b = node.inputs) === null || _b === void 0 ? void 0 : _b[link.target_slot]) !== null && _l !== void 0 ? _l : null;
+                        const output = (_m = (_a = node.inputs) === null || _a === void 0 ? void 0 : _a[link.target_slot]) !== null && _m !== void 0 ? _m : null;
                         const nodeOutType = output === null || output === void 0 ? void 0 : output.type;
                         if (nodeOutType == null) {
                             console.warn(`[rgthree] Reroute - Connected node ${node.id} does not have type information for ` +
@@ -467,10 +482,10 @@ class RerouteNode extends RgthreeBaseVirtualNode {
                                 try {
                                     const config = getWidgetConfig(output);
                                     if (!outputWidgetConfig && config) {
-                                        outputWidgetConfig = (_m = config[1]) !== null && _m !== void 0 ? _m : {};
+                                        outputWidgetConfig = (_o = config[1]) !== null && _o !== void 0 ? _o : {};
                                         outputType = config[0];
                                         if (!outputWidget) {
-                                            outputWidget = (_c = outputNode.widgets) === null || _c === void 0 ? void 0 : _c.find((w) => { var _a; return w.name === ((_a = output === null || output === void 0 ? void 0 : output.widget) === null || _a === void 0 ? void 0 : _a.name); });
+                                            outputWidget = (_b = outputNode.widgets) === null || _b === void 0 ? void 0 : _b.find((w) => { var _a; return w.name === ((_a = output === null || output === void 0 ? void 0 : output.widget) === null || _a === void 0 ? void 0 : _a.name); });
                                         }
                                         const merged = mergeIfValid(output, [config[0], outputWidgetConfig]);
                                         if (merged === null || merged === void 0 ? void 0 : merged["customConfig"]) {
@@ -488,8 +503,6 @@ class RerouteNode extends RgthreeBaseVirtualNode {
                     }
                 }
             }
-            else {
-            }
         }
         const displayType = String(inputType || outputType || "*");
         const color = LGraphCanvas.link_type_colors[displayType];
@@ -498,10 +511,9 @@ class RerouteNode extends RgthreeBaseVirtualNode {
             node.__outputType = displayType;
             node.outputs[0].name = (input === null || input === void 0 ? void 0 : input.name) || "";
             node.size = node.computeSize();
-            (_e = (_d = node).applyNodeSize) === null || _e === void 0 ? void 0 : _e.call(_d);
-            for (const l of node.outputs[0].links || []) {
-                const link = app.graph.links[l];
-                if (link && color) {
+            (_d = (_c = node).applyNodeSize) === null || _d === void 0 ? void 0 : _d.call(_c);
+            for (const link of getOutputLinks(node, 0)) {
+                if (color) {
                     link.color = color;
                 }
             }
@@ -519,22 +531,20 @@ class RerouteNode extends RgthreeBaseVirtualNode {
                 console.error("[rgthree] Could not set widget config for reroute; maybe ComfyUI updated?");
                 outputWidgetConfig = null;
                 outputWidget = null;
-                if ((_f = node.inputs[0]) === null || _f === void 0 ? void 0 : _f.widget) {
+                if ((_e = node.inputs[0]) === null || _e === void 0 ? void 0 : _e.widget) {
                     delete node.inputs[0].widget;
                 }
             }
         }
         if (inputNode && inputNodeOutputSlot != null) {
-            const links = inputNode.outputs[inputNodeOutputSlot].links;
-            for (const l of links || []) {
-                const link = app.graph.links[l];
-                if (link && color) {
+            for (const link of getOutputLinks(inputNode, inputNodeOutputSlot)) {
+                if (color) {
                     link.color = color;
                 }
             }
         }
-        (_g = inputNode === null || inputNode === void 0 ? void 0 : inputNode.onConnectionsChainChange) === null || _g === void 0 ? void 0 : _g.call(inputNode);
-        (_h = outputNode === null || outputNode === void 0 ? void 0 : outputNode.onConnectionsChainChange) === null || _h === void 0 ? void 0 : _h.call(outputNode);
+        (_f = inputNode === null || inputNode === void 0 ? void 0 : inputNode.onConnectionsChainChange) === null || _f === void 0 ? void 0 : _f.call(inputNode);
+        (_g = outputNode === null || outputNode === void 0 ? void 0 : outputNode.onConnectionsChainChange) === null || _g === void 0 ? void 0 : _g.call(outputNode);
         app.graph.setDirtyCanvas(true, true);
     }
     setSize(size) {
@@ -776,6 +786,7 @@ class RerouteNode extends RgthreeBaseVirtualNode {
     onRemoved() {
         var _a;
         (_a = super.onRemoved) === null || _a === void 0 ? void 0 : _a.call(this);
+        this.removeVueOverlay();
         setTimeout(() => {
             SERVICE.handleRemovedNodeMaybeWhileDragging(this);
         }, 32);
@@ -951,7 +962,7 @@ addMenuItem(RerouteNode, app, {
             clone.pos = [pos[0] - 20, pos[1] - 20];
             app.graph.add(clone);
             await wait();
-            const inputLinks = getSlotLinks(node.inputs[0]);
+            const inputLinks = getSlotLinks(node, 0, IoDirection.INPUT);
             for (const inputLink of inputLinks) {
                 const link = inputLink.link;
                 const linkedNode = app.graph.getNodeById(link.origin_id);
@@ -965,7 +976,7 @@ addMenuItem(RerouteNode, app, {
             clone.pos = [pos[0] + 20, pos[1] + 20];
             app.graph.add(clone);
             await wait();
-            const outputLinks = getSlotLinks(node.outputs[0]);
+            const outputLinks = getSlotLinks(node, 0, IoDirection.OUTPUT);
             node.connect(0, clone, 0);
             for (const outputLink of outputLinks) {
                 const link = outputLink.link;

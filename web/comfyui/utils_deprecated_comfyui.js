@@ -1,4 +1,5 @@
 import { app } from "../../scripts/app.js";
+import { getInputLink } from "./utils.js";
 function isPrimitiveNode(node) {
     return node.type === "PrimitiveNode";
 }
@@ -29,7 +30,7 @@ export function getWidgetConfig(slot) {
     return ((_c = (_b = (configSyms.CONFIG && widget[configSyms.CONFIG])) !== null && _b !== void 0 ? _b : (configSyms.GET_CONFIG && ((_a = widget[configSyms.GET_CONFIG]) === null || _a === void 0 ? void 0 : _a.call(widget)))) !== null && _c !== void 0 ? _c : ["*", {}]);
 }
 export function setWidgetConfig(slot, config) {
-    var _a;
+    var _a, _b;
     if (!(slot === null || slot === void 0 ? void 0 : slot.widget))
         return;
     if (config) {
@@ -51,9 +52,11 @@ export function setWidgetConfig(slot, config) {
         delete slot.widget;
     }
     if ("link" in slot) {
-        const link = app.graph.links[(_a = slot === null || slot === void 0 ? void 0 : slot.link) !== null && _a !== void 0 ? _a : -1];
+        const node = slot.node;
+        const index = (_a = node === null || node === void 0 ? void 0 : node.inputs.indexOf(slot)) !== null && _a !== void 0 ? _a : -1;
+        const link = node && index > -1 ? getInputLink(node, index) : null;
         if (link) {
-            const originNode = app.graph.getNodeById(link.origin_id);
+            const originNode = ((_b = node.graph) !== null && _b !== void 0 ? _b : app.graph).getNodeById(link.origin_id);
             if (originNode && isPrimitiveNode(originNode)) {
                 if (config) {
                     originNode.recreateWidget();

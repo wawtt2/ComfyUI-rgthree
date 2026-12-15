@@ -46,7 +46,6 @@ class DynamicContextSwitchNode extends DynamicContextNodeBase {
     }
     addContextInput(name, type, slot) { }
     refreshInputsAndOutputs() {
-        var _a;
         const inputs = [
             { name: "base_ctx", type: "RGTHREE_DYNAMIC_CONTEXT", link: null, count: 0, boundingRect: [0, 0, 0, 0] },
         ];
@@ -93,7 +92,7 @@ class DynamicContextSwitchNode extends DynamicContextNodeBase {
         }
         while (this.outputs[i]) {
             const output = this.outputs[i];
-            if ((_a = output === null || output === void 0 ? void 0 : output.links) === null || _a === void 0 ? void 0 : _a.length) {
+            if (output && this.isOutputConnected(i)) {
                 output.rgthree_status = "ERROR";
                 i++;
             }

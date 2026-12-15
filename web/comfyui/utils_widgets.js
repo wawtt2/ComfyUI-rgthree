@@ -35,6 +35,10 @@ export class RgthreeBaseWidget {
     serializeValue(node, index) {
         return this.value;
     }
+    redraw() {
+        var _a;
+        (_a = this.triggerDraw) === null || _a === void 0 ? void 0 : _a.call(this);
+    }
     clickWasWithinBounds(pos, bounds) {
         let xStart = bounds[0];
         let xEnd = xStart + (bounds.length > 2 ? bounds[2] : bounds[1]);
@@ -45,9 +49,16 @@ export class RgthreeBaseWidget {
         return clickedX && pos[1] >= bounds[1] && pos[1] <= bounds[1] + bounds[3];
     }
     mouse(event, pos, node) {
+        const handled = this.handleMouse(event, pos, node);
+        this.redraw();
+        return handled;
+    }
+    handleMouse(event, pos, node) {
         var _a, _b, _c;
         const canvas = app.canvas;
         if (event.type == "pointerdown") {
+            if (event.button !== 0)
+                return false;
             this.mouseDowned = [...pos];
             this.isMouseDownedAndOver = true;
             this.downedHitAreasForMove.length = 0;
@@ -99,9 +110,10 @@ export class RgthreeBaseWidget {
         }
         if (event.type == "pointermove") {
             this.isMouseDownedAndOver = !!this.mouseDowned;
+            const width = this.width || node.size[0];
             if (this.mouseDowned &&
                 (pos[0] < 15 ||
-                    pos[0] > node.size[0] - 15 ||
+                    pos[0] > width - 15 ||
                     pos[1] < this.last_y ||
                     pos[1] > this.last_y + LiteGraph.NODE_WIDGET_HEIGHT)) {
                 this.isMouseDownedAndOver = false;
@@ -164,13 +176,13 @@ export class RgthreeBetterTextWidget extends RgthreeBaseWidget {
             drawLabelAndValue(ctx, this.name, this.value, width, y, height);
         }
     }
-    mouse(event, pos, node) {
+    onMouseDown(event, pos, node) {
         const canvas = app.canvas;
-        if (event.type == "pointerdown") {
-            canvas.prompt("Label", this.value, (v) => (this.value = v), event);
-            return true;
-        }
-        return false;
+        canvas.prompt("Label", this.value, (v) => {
+            this.value = v;
+            this.redraw();
+        }, event);
+        return true;
     }
 }
 export class RgthreeDividerWidget extends RgthreeBaseWidget {
@@ -213,6 +225,7 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget {
         this.value = "";
         this.widgetOptions = {};
         this.posY = 0;
+        this.drawnWidth = 0;
         Object.assign(this.widgetOptions, widgetOptions);
     }
     update(widgetOptions) {
@@ -221,6 +234,7 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget {
     draw(ctx, node, width, posY, height) {
         var _a;
         this.posY = posY;
+        this.drawnWidth = width;
         ctx.save();
         let text = (_a = this.widgetOptions.text) !== null && _a !== void 0 ? _a : this.name;
         if (typeof text === "function") {
@@ -238,14 +252,14 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget {
         const midY = posY + height / 2;
         ctx.textBaseline = "middle";
         if (this.widgetOptions.align === "center") {
-            ctx.fillText(text, node.size[0] / 2, midY);
+            ctx.fillText(text, width / 2, midY);
         }
         else {
             ctx.fillText(text, 15, midY);
         }
         ctx.font = oldFont;
         if (this.widgetOptions.actionLabel === "__PLUS_ICON__") {
-            const plus = new Path2D(`M${node.size[0] - 15 - 2} ${posY + 7} v4 h-4 v4 h-4 v-4 h-4 v-4 h4 v-4 h4 v4 h4 z`);
+            const plus = new Path2D(`M${width - 15 - 2} ${posY + 7} v4 h-4 v4 h-4 v-4 h-4 v-4 h4 v-4 h4 v4 h4 z`);
             ctx.lineJoin = "round";
             ctx.lineCap = "round";
             ctx.fillStyle = "#3a3";
@@ -255,15 +269,14 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget {
         }
         ctx.restore();
     }
-    mouse(event, nodePos, node) {
-        if (event.type !== "pointerdown" ||
-            isLowQuality() ||
+    onMouseDown(event, nodePos, node) {
+        if (isLowQuality() ||
             !this.widgetOptions.actionLabel ||
             !this.widgetOptions.actionCallback) {
             return false;
         }
         const pos = [nodePos[0], nodePos[1] - this.posY];
-        const rightX = node.size[0] - 15;
+        const rightX = this.drawnWidth - 15;
         if (pos[0] > rightX || pos[0] < rightX - 16) {
             return false;
         }

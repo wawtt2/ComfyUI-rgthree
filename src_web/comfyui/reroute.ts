@@ -23,6 +23,9 @@ import {
   LAYOUT_LABEL_TO_DATA,
   addConnectionLayoutSupport,
   addMenuItem,
+  addVueNodeOverlay,
+  getInputLink,
+  getOutputLinks,
   getSlotLinks,
   isValidConnection,
   setConnectionsLayout,
@@ -436,6 +439,34 @@ class RerouteNode extends RgthreeBaseVirtualNode {
   constructor(title = RerouteNode.title) {
     super(title);
     this.onConstructed();
+    this.removeVueOverlay = addVueNodeOverlay(this, (el) => this.updateVueOverlay(el));
+  }
+
+  private readonly removeVueOverlay: () => void;
+  private vueOverlayEl: HTMLElement | null = null;
+
+  /**
+   * Nodes 2.0 does not run the `onDrawForeground` label, so render it into the node's own element.
+   */
+  private updateVueOverlay(nodeEl: HTMLElement) {
+    const text = this.properties?.["showLabel"]
+      ? String(
+          this.title && this.title !== RerouteNode.title ? this.title : this.outputs?.[0]?.type || "",
+        )
+      : "";
+    if (!this.vueOverlayEl) {
+      this.vueOverlayEl = document.createElement("div");
+      this.vueOverlayEl.style.cssText =
+        "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;" +
+        "pointer-events:none;white-space:nowrap;overflow:hidden;color:#888;";
+    }
+    if (this.vueOverlayEl.parentElement !== nodeEl) {
+      nodeEl.append(this.vueOverlayEl);
+    }
+    if (this.vueOverlayEl.textContent !== text) {
+      this.vueOverlayEl.textContent = text;
+    }
+    this.vueOverlayEl.style.font = `${Math.min(14, (this.size[1] * 0.65) | 0)}px Arial`;
   }
 
   override onConstructed(): boolean {
@@ -483,19 +514,14 @@ class RerouteNode extends RgthreeBaseVirtualNode {
     // Prevent multiple connections to different types when we have no input
     if (connected && type === LiteGraph.OUTPUT) {
       // Ignore wildcard nodes as these will be updated to real types
-      const types = new Set(
-        this.outputs[0]!.links!.map((l) => app.graph.links[l]?.type).filter((t) => t && t !== "*"),
-      );
+      const links = getOutputLinks(this, 0);
+      const types = new Set(links.map((l) => l.type).filter((t) => t && t !== "*"));
       if (types.size > 1) {
-        const linksToDisconnect = [];
-        for (let i = 0; i < this.outputs[0]!.links!.length - 1; i++) {
-          const linkId = this.outputs[0]!.links![i]!;
-          const link = app.graph.links[linkId];
-          linksToDisconnect.push(link);
-        }
-        for (const link of linksToDisconnect) {
-          const node = app.graph.getNodeById(link!.target_id)!;
-          node.disconnectInput(link!.target_slot);
+        const graph = this.graph ?? app.graph;
+        // Keep the most recent link and disconnect the rest.
+        for (const link of links.slice(0, -1)) {
+          const node = graph.getNodeById(link.target_id);
+          node?.disconnectInput(link.target_slot);
         }
       }
     }
@@ -554,13 +580,13 @@ class RerouteNode extends RgthreeBaseVirtualNode {
     // reroutes, the old reroute does a check and calls disconnectInput. Luckily, we can be smarter
     // and check if we're being asked to disconnect from an old reroute while we're replacing
     // reroute nodes (via rgthree.replacingReroute state).
-    if (rgthree.replacingReroute != null && this.inputs[0]?.link) {
-      const graph = app.graph as TLGraph;
-      const link = graph.links[this.inputs[0].link];
+    if (rgthree.replacingReroute != null) {
+      const graph = this.graph ?? app.graph;
+      const link = getInputLink(this, 0);
       const node = link?.origin_id != null ? graph.getNodeById(link.origin_id) : null;
       // We'll also be asked to disconnect when the old one is removed, so we only want to stop a
       // disconnect when the connected node is NOT the one being removed/replaced.
-      if (rgthree.replacingReroute !== node?.id) {
+      if (link && rgthree.replacingReroute !== node?.id) {
         return false;
       }
     }
@@ -595,13 +621,13 @@ class RerouteNode extends RgthreeBaseVirtualNode {
     let inputNodeOutputSlot = null;
     while (currentNode) {
       updateNodes.unshift(currentNode);
-      const linkId: LinkId | null | undefined = currentNode.inputs[0]?.link;
-      if (linkId != null) {
-        const link: LLink = app.graph.links[linkId]!;
-        const node: TLGraphNode = app.graph.getNodeById(link.origin_id)!;
+      const graph = currentNode.graph ?? app.graph;
+      const link = getInputLink(currentNode, 0);
+      if (link) {
+        const node: TLGraphNode = graph.getNodeById(link.origin_id)!;
         if (!node) {
           // Bummer, somthing happened.. should we cleanup?
-          app.graph.removeLink(linkId);
+          graph.removeLink(link.id);
           currentNode = null;
           break;
         }
@@ -639,15 +665,10 @@ class RerouteNode extends RgthreeBaseVirtualNode {
     let outputWidget = null;
     while (nodes.length) {
       currentNode = nodes.pop()!;
-      const outputs = (currentNode.outputs ? currentNode.outputs[0]!.links : []) || [];
-      if (outputs.length) {
-        for (const linkId of outputs) {
-          const link = app.graph.links[linkId];
-
-          // When disconnecting sometimes the link is still registered
-          if (!link) continue;
-
-          const node = app.graph.getNodeById(link.target_id) as TLGraphNode;
+      const graph = currentNode.graph ?? app.graph;
+      for (const link of getOutputLinks(currentNode, 0)) {
+        {
+          const node = graph.getNodeById(link.target_id) as TLGraphNode;
           // Don't know why this ever happens.. but it did around the repeater..
           if (!node) continue;
           const type = (node.constructor as any).type;
@@ -715,8 +736,6 @@ class RerouteNode extends RgthreeBaseVirtualNode {
             }
           }
         }
-      } else {
-        // No more outputs for this path
       }
     }
 
@@ -733,9 +752,8 @@ class RerouteNode extends RgthreeBaseVirtualNode {
       node.size = node.computeSize();
       (node as any).applyNodeSize?.();
 
-      for (const l of node.outputs[0]!.links || []) {
-        const link = app.graph.links[l];
-        if (link && color) {
+      for (const link of getOutputLinks(node, 0)) {
+        if (color) {
           link.color = color;
         }
       }
@@ -766,10 +784,8 @@ class RerouteNode extends RgthreeBaseVirtualNode {
     }
 
     if (inputNode && inputNodeOutputSlot != null) {
-      const links = inputNode.outputs[inputNodeOutputSlot]!.links;
-      for (const l of links || []) {
-        const link = app.graph.links[l];
-        if (link && color) {
+      for (const link of getOutputLinks(inputNode, inputNodeOutputSlot)) {
+        if (color) {
           link.color = color;
         }
       }
@@ -1068,6 +1084,7 @@ class RerouteNode extends RgthreeBaseVirtualNode {
 
   override onRemoved(): void {
     super.onRemoved?.();
+    this.removeVueOverlay();
     // If we're removed, let's call out to the link dragging above. In a settimeout because this is
     // called as we're removing with further cleanup Litegraph does, and we want the handler to
     // cleanup further, afterwards
@@ -1251,7 +1268,7 @@ addMenuItem(RerouteNode, app, {
       clone.pos = [pos[0]! - 20, pos[1]! - 20];
       app.graph.add(clone);
       await wait();
-      const inputLinks = getSlotLinks(node.inputs[0]);
+      const inputLinks = getSlotLinks(node, 0, IoDirection.INPUT);
       for (const inputLink of inputLinks) {
         const link = inputLink.link;
         const linkedNode = app.graph.getNodeById(link.origin_id) as TLGraphNode;
@@ -1264,7 +1281,7 @@ addMenuItem(RerouteNode, app, {
       clone.pos = [pos[0]! + 20, pos[1]! + 20];
       app.graph.add(clone);
       await wait();
-      const outputLinks = getSlotLinks(node.outputs[0]);
+      const outputLinks = getSlotLinks(node, 0, IoDirection.OUTPUT);
       node.connect(0, clone, 0);
       for (const outputLink of outputLinks) {
         const link = outputLink.link;

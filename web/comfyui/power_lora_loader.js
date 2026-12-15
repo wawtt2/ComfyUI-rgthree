@@ -2,14 +2,14 @@ var _a, _b;
 import { app } from "../../scripts/app.js";
 import { RgthreeBaseServerNode } from "./base_node.js";
 import { rgthree } from "./rgthree.js";
-import { addConnectionLayoutSupport } from "./utils.js";
+import { addConnectionLayoutSupport, getContextMenuWidget } from "./utils.js";
 import { NodeTypesString } from "./constants.js";
 import { drawInfoIcon, drawNumberWidgetPart, drawRoundedRectangle, drawTogglePart, fitString, isLowQuality, } from "./utils_canvas.js";
 import { RgthreeBaseWidget, RgthreeBetterButtonWidget, RgthreeDividerWidget, } from "./utils_widgets.js";
 import { rgthreeApi } from "../../rgthree/common/rgthree_api.js";
 import { SERVICE as CONFIG_SERVICE } from "./services/config_service.js";
 import { showLoraChooser } from "./utils_menu.js";
-import { moveArrayItem, removeArrayItem } from "../../rgthree/common/shared_utils.js";
+import { moveArrayItem } from "../../rgthree/common/shared_utils.js";
 import { RgthreeLoraInfoDialog } from "./dialog_info.js";
 import { LORA_INFO_SERVICE } from "../../rgthree/common/model_info_service.js";
 const PROP_LABEL_SHOW_STRENGTHS = "Show Strengths";
@@ -164,54 +164,68 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
         return slot;
     }
     getSlotMenuOptions(slot) {
-        var _c, _d, _e, _f, _g, _h;
+        var _c, _d;
         if ((_d = (_c = slot === null || slot === void 0 ? void 0 : slot.widget) === null || _c === void 0 ? void 0 : _c.name) === null || _d === void 0 ? void 0 : _d.startsWith("lora_")) {
-            const widget = slot.widget;
-            const index = this.widgets.indexOf(widget);
-            const canMoveUp = !!((_f = (_e = this.widgets[index - 1]) === null || _e === void 0 ? void 0 : _e.name) === null || _f === void 0 ? void 0 : _f.startsWith("lora_"));
-            const canMoveDown = !!((_h = (_g = this.widgets[index + 1]) === null || _g === void 0 ? void 0 : _g.name) === null || _h === void 0 ? void 0 : _h.startsWith("lora_"));
-            const menuItems = [
-                {
-                    content: `ℹ️ Show Info`,
-                    callback: () => {
-                        widget.showLoraInfoDialog();
-                    },
-                },
-                null,
-                {
-                    content: `${widget.value.on ? "⚫" : "🟢"} Toggle ${widget.value.on ? "Off" : "On"}`,
-                    callback: () => {
-                        widget.value.on = !widget.value.on;
-                    },
-                },
-                {
-                    content: `⬆️ Move Up`,
-                    disabled: !canMoveUp,
-                    callback: () => {
-                        moveArrayItem(this.widgets, widget, index - 1);
-                    },
-                },
-                {
-                    content: `⬇️ Move Down`,
-                    disabled: !canMoveDown,
-                    callback: () => {
-                        moveArrayItem(this.widgets, widget, index + 1);
-                    },
-                },
-                {
-                    content: `🗑️ Remove`,
-                    callback: () => {
-                        removeArrayItem(this.widgets, widget);
-                    },
-                },
-            ];
-            new LiteGraph.ContextMenu(menuItems, {
+            new LiteGraph.ContextMenu(this.getLoraWidgetMenuItems(slot.widget), {
                 title: "LORA WIDGET",
                 event: rgthree.lastCanvasMouseEvent,
             });
             return undefined;
         }
         return this.defaultGetSlotMenuOptions(slot);
+    }
+    getExtraMenuOptions(canvas, options) {
+        var _c, _d;
+        (_c = super.getExtraMenuOptions) === null || _c === void 0 ? void 0 : _c.call(this, canvas, options);
+        const widget = getContextMenuWidget(this);
+        if ((_d = widget === null || widget === void 0 ? void 0 : widget.name) === null || _d === void 0 ? void 0 : _d.startsWith("lora_")) {
+            options.unshift(...this.getLoraWidgetMenuItems(widget), null);
+        }
+        return [];
+    }
+    getLoraWidgetMenuItems(widget) {
+        var _c, _d, _e, _f;
+        const index = this.widgets.indexOf(widget);
+        const canMoveUp = !!((_d = (_c = this.widgets[index - 1]) === null || _c === void 0 ? void 0 : _c.name) === null || _d === void 0 ? void 0 : _d.startsWith("lora_"));
+        const canMoveDown = !!((_f = (_e = this.widgets[index + 1]) === null || _e === void 0 ? void 0 : _e.name) === null || _f === void 0 ? void 0 : _f.startsWith("lora_"));
+        return [
+            {
+                content: `ℹ️ Show Info`,
+                callback: () => {
+                    widget.showLoraInfoDialog();
+                },
+            },
+            null,
+            {
+                content: `${widget.value.on ? "⚫" : "🟢"} Toggle ${widget.value.on ? "Off" : "On"}`,
+                callback: () => {
+                    widget.value.on = !widget.value.on;
+                    widget.redraw();
+                },
+            },
+            {
+                content: `⬆️ Move Up`,
+                disabled: !canMoveUp,
+                callback: () => {
+                    moveArrayItem(this.widgets, widget, index - 1);
+                    widget.redraw();
+                },
+            },
+            {
+                content: `⬇️ Move Down`,
+                disabled: !canMoveDown,
+                callback: () => {
+                    moveArrayItem(this.widgets, widget, index + 1);
+                    widget.redraw();
+                },
+            },
+            {
+                content: `🗑️ Remove`,
+                callback: () => {
+                    this.removeWidget(widget);
+                },
+            },
+        ];
     }
     refreshComboInNode(defs) {
         rgthreeApi.getLoras(true);
@@ -237,13 +251,14 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
         return allOn && ((_e = this.widgets) === null || _e === void 0 ? void 0 : _e.length) ? true : false;
     }
     toggleAllLoras() {
-        var _c, _d;
+        var _c, _d, _e, _f;
         const allOn = this.allLorasState();
         const toggledTo = !allOn ? true : false;
         for (const widget of this.widgets) {
             if (((_c = widget.name) === null || _c === void 0 ? void 0 : _c.startsWith("lora_")) && ((_d = widget.value) === null || _d === void 0 ? void 0 : _d.on) != null) {
                 widget.value.on = toggledTo;
             }
+            (_f = (_e = widget).redraw) === null || _f === void 0 ? void 0 : _f.call(_e);
         }
     }
     static setUp(comfyClass, nodeData) {
@@ -277,7 +292,8 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
         <li>
           <p>
             <strong>Properties.</strong> You can change the following properties (by right-clicking
-            on the node, and select "Properties" or "Properties Panel" from the menu):
+            on the node, and select "Properties", "Properties Panel" or
+            "Properties Panel (rgthree)" from the menu):
           </p>
           <ul>
             <li><p>
@@ -333,7 +349,7 @@ class PowerLoraLoaderHeaderWidget extends RgthreeBaseWidget {
             ctx.textAlign = "left";
             ctx.textBaseline = "middle";
             ctx.fillText("Toggle All", posX, midY);
-            let rposX = node.size[0] - margin - innerMargin - innerMargin;
+            let rposX = w - margin - innerMargin - innerMargin;
             ctx.textAlign = "center";
             ctx.fillText(this.showModelAndClip ? "Clip" : "Strength", rposX - drawNumberWidgetPart.WIDTH_TOTAL / 2, midY);
             if (this.showModelAndClip) {
@@ -426,7 +442,7 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget {
         const lowQuality = isLowQuality();
         const midY = posY + height * 0.5;
         let posX = margin;
-        drawRoundedRectangle(ctx, { pos: [posX, posY], size: [node.size[0] - margin * 2, height] });
+        drawRoundedRectangle(ctx, { pos: [posX, posY], size: [w - margin * 2, height] });
         this.hitAreas.toggle.bounds = drawTogglePart(ctx, { posX, posY, height, value: this.value.on });
         posX += this.hitAreas.toggle.bounds[1] + innerMargin;
         if (lowQuality) {
@@ -437,7 +453,7 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget {
             ctx.globalAlpha = app.canvas.editor_alpha * 0.4;
         }
         ctx.fillStyle = LiteGraph.WIDGET_TEXT_COLOR;
-        let rposX = node.size[0] - margin - innerMargin - innerMargin;
+        let rposX = w - margin - innerMargin - innerMargin;
         const strengthValue = this.showModelAndClip
             ? ((_r = this.value.strengthTwo) !== null && _r !== void 0 ? _r : 1)
             : ((_s = this.value.strength) !== null && _s !== void 0 ? _s : 1);
@@ -449,7 +465,7 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget {
             textColor = "#c66";
         }
         const [leftArrow, text, rightArrow] = drawNumberWidgetPart(ctx, {
-            posX: node.size[0] - margin - innerMargin - innerMargin,
+            posX: w - margin - innerMargin - innerMargin,
             posY,
             height,
             value: strengthValue,
@@ -538,6 +554,7 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget {
             this.value.lora = value;
             this.loraInfo = null;
             this.getLoraInfo();
+            this.redraw();
         });
         this.cancelMouseDown();
     }
@@ -578,7 +595,10 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget {
             return;
         let prop = isTwo ? "strengthTwo" : "strength";
         const canvas = app.canvas;
-        canvas.prompt("Value", this.value[prop], (v) => (this.value[prop] = Number(v)), event);
+        canvas.prompt("Value", this.value[prop], (v) => {
+            this.value[prop] = Number(v);
+            this.redraw();
+        }, event);
     }
     onMouseUp(event, pos, node) {
         super.onMouseUp(event, pos, node);
@@ -611,7 +631,11 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget {
             else {
                 promise = Promise.resolve(null);
             }
-            this.loraInfoPromise = promise.then((v) => (this.loraInfo = v));
+            this.loraInfoPromise = promise.then((v) => {
+                this.loraInfo = v;
+                this.redraw();
+                return v;
+            });
         }
         return this.loraInfoPromise;
     }

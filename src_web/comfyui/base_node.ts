@@ -3,19 +3,19 @@ import type {
   IWidget,
   LGraphCanvas,
   IContextMenuValue,
-  IFoundSlot,
   LGraphEventMode,
   LGraphNodeConstructor,
   ISerialisedNode,
   IBaseWidget,
 } from "@comfyorg/frontend";
+import type {FoundSlot} from "typings/comfy.js";
 import type {RgthreeBaseServerNodeConstructor} from "typings/rgthree.js";
 
 import {app} from "scripts/app.js";
 import {ComfyWidgets} from "scripts/widgets.js";
 import {SERVICE as KEY_EVENT_SERVICE} from "./services/key_events_services.js";
 import {LogLevel, rgthree} from "./rgthree.js";
-import {addHelpMenuItem} from "./utils.js";
+import {addHelpMenuItem, isVueNodesMode} from "./utils.js";
 import {RgthreeHelpDialog} from "rgthree/common/dialog.js";
 import {
   importIndividualNodesInnerOnDragDrop,
@@ -257,16 +257,14 @@ export abstract class RgthreeBaseNode extends LGraphNode {
    */
   override removeWidget(widget: IBaseWidget | IWidget | number | undefined): void {
     if (typeof widget === "number") {
-      widget = this.widgets[widget];
+      widget = this.widgets?.[widget];
     }
     if (!widget) return;
 
-    // Comfy added their own removeWidget, but it's not fully rolled out to stable, so keep our
-    // original implementation.
-    // TODO: Actually, scratch that. The ComfyUI impl doesn't call widtget.onRemove?.() and so
-    // we shouldn't switch to it yet. See: https://github.com/Comfy-Org/ComfyUI_frontend/issues/5090
-    const canUseComfyUIRemoveWidget = false;
-    if (canUseComfyUIRemoveWidget && typeof super.removeWidget === "function") {
+    // ComfyUI's implementation cleans up any input slots bound to the widget, calls `onRemove` and
+    // deletes the widget's stored value; splicing the array ourselves would leave all of that
+    // behind. https://github.com/Comfy-Org/ComfyUI_frontend/issues/5090 is long fixed.
+    if (typeof super.removeWidget === "function") {
       super.removeWidget(widget as IBaseWidget);
     } else {
       const index = this.widgets.indexOf(widget as IWidget);
@@ -300,9 +298,9 @@ export abstract class RgthreeBaseNode extends LGraphNode {
    * it's default logic. This makes it so child nodes can call this instead (and this doesn't set
    * getSlotMenuOptions for all child nodes in case it doesn't exist).
    */
-  defaultGetSlotMenuOptions(slot: IFoundSlot): IContextMenuValue[] {
+  defaultGetSlotMenuOptions(slot: FoundSlot): IContextMenuValue[] {
     const menu_info: IContextMenuValue[] = [];
-    if (slot?.output?.links?.length) {
+    if (slot?.output && this.isOutputConnected(slot.slot)) {
       menu_info.push({content: "Disconnect Links", slot});
     }
     let inputOrOutput = slot.input || slot.output;
@@ -371,6 +369,14 @@ export abstract class RgthreeBaseNode extends LGraphNode {
     const help = this.getHelp() || (this.constructor as any).help;
     if (help) {
       addHelpMenuItem(this, help, options);
+    }
+    // Nodes 2.0 hides the "Properties Panel" menu item, but our nodes keep their properties in
+    // the LiteGraph panel, so offer it ourselves there.
+    if (isVueNodesMode()) {
+      options.push(null, {
+        content: "Properties Panel (rgthree)",
+        callback: () => canvas.showShowNodePanel(this),
+      });
     }
     return [];
   }

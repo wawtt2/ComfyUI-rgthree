@@ -161,14 +161,13 @@ class OutputsWidget extends RgthreeBaseWidget {
             title: `Edit output #${bounds.data.index + 1}`,
             className: "rgthree-dark",
             callback: (value) => {
-                var _a, _b;
                 const index = bounds.data.index;
                 if (typeof value !== "string" || value === this._value.outputs[index] || isLowQuality()) {
                     return;
                 }
                 const output = this.node.outputs[index];
                 if (value.toLocaleLowerCase().includes("delete")) {
-                    if ((_a = output.links) === null || _a === void 0 ? void 0 : _a.length) {
+                    if (this.node.isOutputConnected(index)) {
                         rgthree.showMessage({
                             id: "puter-remove-linked-output",
                             type: "warn",
@@ -182,7 +181,7 @@ class OutputsWidget extends RgthreeBaseWidget {
                     this.node.scheduleStabilize();
                     return;
                 }
-                if (((_b = output.links) === null || _b === void 0 ? void 0 : _b.length) && value !== "*") {
+                if (this.node.isOutputConnected(index) && value !== "*") {
                     rgthree.showMessage({
                         id: "puter-remove-linked-output",
                         type: "warn",
@@ -215,11 +214,11 @@ class OutputsWidget extends RgthreeBaseWidget {
         height = this.neededHeight;
         const margin = 10;
         const innerMargin = margin * 0.33;
-        const width = node.size[0] - margin * 2;
+        const width = w - margin * 2;
         let borderRadius = LiteGraph.NODE_WIDGET_HEIGHT * 0.5;
         let midY = posY + height * 0.5;
         let posX = margin;
-        let rposX = node.size[0] - margin;
+        let rposX = w - margin;
         drawRoundedRectangle(ctx, { pos: [posX, posY], size: [width, height], borderRadius });
         posX += innerMargin * 2;
         rposX -= innerMargin * 2;

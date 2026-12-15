@@ -4,19 +4,17 @@ import type {
   LGraphCanvas,
   Point,
   IContextMenuValue,
-  IFoundSlot,
-  CanvasMouseEvent,
   ISerialisedNode,
-  ICustomWidget,
+  IWidget,
   CanvasPointerEvent,
 } from "@comfyorg/frontend";
-import type {ComfyApiFormat} from "typings/comfy.js";
+import type {ComfyApiFormat, FoundSlot} from "typings/comfy.js";
 import type {RgthreeModelInfo} from "typings/rgthree.js";
 
 import {app} from "scripts/app.js";
 import {RgthreeBaseServerNode} from "./base_node.js";
 import {rgthree} from "./rgthree.js";
-import {addConnectionLayoutSupport} from "./utils.js";
+import {addConnectionLayoutSupport, getContextMenuWidget} from "./utils.js";
 import {NodeTypesString} from "./constants.js";
 import {
   drawInfoIcon,
@@ -35,7 +33,7 @@ import {
 import {rgthreeApi} from "rgthree/common/rgthree_api.js";
 import {SERVICE as CONFIG_SERVICE} from "./services/config_service.js";
 import {showLoraChooser} from "./utils_menu.js";
-import {moveArrayItem, removeArrayItem} from "rgthree/common/shared_utils.js";
+import {moveArrayItem} from "rgthree/common/shared_utils.js";
 import {RgthreeLoraInfoDialog} from "./dialog_info.js";
 import {LORA_INFO_SERVICE} from "rgthree/common/model_info_service.js";
 // import { RgthreePowerLoraChooserDialog } from "./dialog_power_lora_chooser.js";
@@ -73,7 +71,7 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
   private loraWidgetsCounter = 0;
 
   /** Keep track of the spacer, new lora widgets will go before it when it exists. */
-  private widgetButtonSpacer: ICustomWidget | null = null;
+  private widgetButtonSpacer: IWidget | null = null;
 
   constructor(title = NODE_CLASS.title) {
     super(title);
@@ -186,12 +184,12 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
 
     this.widgetButtonSpacer = this.addCustomWidget(
       new RgthreeDividerWidget({marginTop: 4, marginBottom: 0, thickness: 0}),
-    ) as RgthreeDividerWidget;
+    ) as unknown as IWidget;
 
     this.addCustomWidget(
       new RgthreeBetterButtonWidget(
         "➕ Add Lora",
-        (event: CanvasMouseEvent, pos: Point, node: TLGraphNode) => {
+        (event: CanvasPointerEvent, pos: Point, node: TLGraphNode) => {
           this.showLoraChooser(event, (value: string) => {
             if (value.includes("Power Lora Chooser")) {
               // new RgthreePowerLoraChooserDialog().show();
@@ -210,7 +208,7 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
     );
   }
 
-  async showLoraChooser(event: CanvasMouseEvent, onChoose: (value: string) => void) {
+  async showLoraChooser(event: CanvasPointerEvent, onChoose: (value: string) => void) {
     const lorasDetails = await rgthreeApi.getLoras();
     let loras = lorasDetails.map((l) => l.file);
     let prefix = "";
@@ -293,51 +291,12 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
    * Working with the overridden `getSlotInPosition` above, this method checks if the passed in
    * option is actually a widget from it and then hijacks the context menu all together.
    */
-  override getSlotMenuOptions(slot: IFoundSlot) {
+  override getSlotMenuOptions(slot: FoundSlot) {
     // Oddly, LiteGraph doesn't call back into our node with a custom menu (even though it let's us
     // define a custom menu to begin with... wtf?). So, we'll return null so the default is not
     // triggered and then we'll just show one ourselves because.. yea.
     if (slot?.widget?.name?.startsWith("lora_")) {
-      const widget = slot.widget as PowerLoraLoaderWidget;
-      const index = this.widgets.indexOf(widget);
-      const canMoveUp = !!this.widgets[index - 1]?.name?.startsWith("lora_");
-      const canMoveDown = !!this.widgets[index + 1]?.name?.startsWith("lora_");
-      const menuItems: (IContextMenuValue | null)[] = [
-        {
-          content: `ℹ️ Show Info`,
-          callback: () => {
-            widget.showLoraInfoDialog();
-          },
-        },
-        null, // Divider
-        {
-          content: `${widget.value.on ? "⚫" : "🟢"} Toggle ${widget.value.on ? "Off" : "On"}`,
-          callback: () => {
-            widget.value.on = !widget.value.on;
-          },
-        },
-        {
-          content: `⬆️ Move Up`,
-          disabled: !canMoveUp,
-          callback: () => {
-            moveArrayItem(this.widgets, widget, index - 1);
-          },
-        },
-        {
-          content: `⬇️ Move Down`,
-          disabled: !canMoveDown,
-          callback: () => {
-            moveArrayItem(this.widgets, widget, index + 1);
-          },
-        },
-        {
-          content: `🗑️ Remove`,
-          callback: () => {
-            removeArrayItem(this.widgets, widget);
-          },
-        },
-      ];
-      new LiteGraph.ContextMenu(menuItems, {
+      new LiteGraph.ContextMenu(this.getLoraWidgetMenuItems(slot.widget as PowerLoraLoaderWidget), {
         title: "LORA WIDGET",
         event: rgthree.lastCanvasMouseEvent!,
       });
@@ -347,6 +306,64 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
       return undefined as any;
     }
     return this.defaultGetSlotMenuOptions(slot);
+  }
+
+  /**
+   * Nodes 2.0 never asks for a slot menu when right-clicking a widget, it only builds the node
+   * menu. So, add the lora row options to that menu when a lora row was the widget right-clicked.
+   */
+  override getExtraMenuOptions(canvas: LGraphCanvas, options: (IContextMenuValue | null)[]) {
+    super.getExtraMenuOptions?.(canvas, options);
+    const widget = getContextMenuWidget(this) as PowerLoraLoaderWidget | null;
+    if (widget?.name?.startsWith("lora_")) {
+      options.unshift(...this.getLoraWidgetMenuItems(widget), null);
+    }
+    return [];
+  }
+
+  /** The context menu items for a single lora row widget. */
+  private getLoraWidgetMenuItems(widget: PowerLoraLoaderWidget): (IContextMenuValue | null)[] {
+    const index = this.widgets.indexOf(widget);
+    const canMoveUp = !!this.widgets[index - 1]?.name?.startsWith("lora_");
+    const canMoveDown = !!this.widgets[index + 1]?.name?.startsWith("lora_");
+    return [
+      {
+        content: `ℹ️ Show Info`,
+        callback: () => {
+          widget.showLoraInfoDialog();
+        },
+      },
+      null, // Divider
+      {
+        content: `${widget.value.on ? "⚫" : "🟢"} Toggle ${widget.value.on ? "Off" : "On"}`,
+        callback: () => {
+          widget.value.on = !widget.value.on;
+          widget.redraw();
+        },
+      },
+      {
+        content: `⬆️ Move Up`,
+        disabled: !canMoveUp,
+        callback: () => {
+          moveArrayItem(this.widgets, widget, index - 1);
+          widget.redraw();
+        },
+      },
+      {
+        content: `⬇️ Move Down`,
+        disabled: !canMoveDown,
+        callback: () => {
+          moveArrayItem(this.widgets, widget, index + 1);
+          widget.redraw();
+        },
+      },
+      {
+        content: `🗑️ Remove`,
+        callback: () => {
+          this.removeWidget(widget);
+        },
+      },
+    ];
   }
 
   /**
@@ -393,6 +410,8 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
       if (widget.name?.startsWith("lora_") && (widget.value as any)?.on != null) {
         (widget.value as any).on = toggledTo;
       }
+      // Nodes 2.0 draws each widget on its own canvas, which only repaints when asked to.
+      (widget as RgthreeBaseWidget<any>).redraw?.();
     }
   }
 
@@ -429,7 +448,8 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
         <li>
           <p>
             <strong>Properties.</strong> You can change the following properties (by right-clicking
-            on the node, and select "Properties" or "Properties Panel" from the menu):
+            on the node, and select "Properties", "Properties Panel" or
+            "Properties Panel (rgthree)" from the menu):
           </p>
           <ul>
             <li><p>
@@ -496,7 +516,7 @@ class PowerLoraLoaderHeaderWidget extends RgthreeBaseWidget<{type: string}> {
       ctx.textBaseline = "middle";
       ctx.fillText("Toggle All", posX, midY);
 
-      let rposX = node.size[0] - margin - innerMargin - innerMargin;
+      let rposX = w - margin - innerMargin - innerMargin;
       ctx.textAlign = "center";
       ctx.fillText(
         this.showModelAndClip ? "Clip" : "Strength",
@@ -514,7 +534,7 @@ class PowerLoraLoaderHeaderWidget extends RgthreeBaseWidget<{type: string}> {
   /**
    * Handles a pointer down on the toggle's defined hit area.
    */
-  onToggleDown(event: CanvasMouseEvent, pos: Point, node: TLGraphNode) {
+  onToggleDown(event: CanvasPointerEvent, pos: Point, node: TLGraphNode) {
     (node as RgthreePowerLoraLoader).toggleAllLoras();
     this.cancelMouseDown();
     return true;
@@ -641,7 +661,7 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget<PowerLoraLoaderWidgetValue
     let posX = margin;
 
     // Draw the background.
-    drawRoundedRectangle(ctx, {pos: [posX, posY], size: [node.size[0] - margin * 2, height]});
+    drawRoundedRectangle(ctx, {pos: [posX, posY], size: [w - margin * 2, height]});
 
     // Draw the toggle
     this.hitAreas.toggle.bounds = drawTogglePart(ctx, {posX, posY, height, value: this.value.on});
@@ -662,7 +682,7 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget<PowerLoraLoaderWidgetValue
 
     // Now, we draw the strength number part on the right, so we know the width of it to draw the
     // lora label as flexible.
-    let rposX = node.size[0] - margin - innerMargin - innerMargin;
+    let rposX = w - margin - innerMargin - innerMargin;
 
     const strengthValue = this.showModelAndClip
       ? (this.value.strengthTwo ?? 1)
@@ -676,7 +696,7 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget<PowerLoraLoaderWidgetValue
     }
 
     const [leftArrow, text, rightArrow] = drawNumberWidgetPart(ctx, {
-      posX: node.size[0] - margin - innerMargin - innerMargin,
+      posX: w - margin - innerMargin - innerMargin,
       posY,
       height,
       value: strengthValue,
@@ -776,47 +796,48 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget<PowerLoraLoaderWidgetValue
     return v;
   }
 
-  onToggleDown(event: CanvasMouseEvent, pos: Point, node: TLGraphNode) {
+  onToggleDown(event: CanvasPointerEvent, pos: Point, node: TLGraphNode) {
     this.value.on = !this.value.on;
     this.cancelMouseDown(); // Clear the down since we handle it.
     return true;
   }
 
-  onInfoDown(event: CanvasMouseEvent, pos: Point, node: TLGraphNode) {
+  onInfoDown(event: CanvasPointerEvent, pos: Point, node: TLGraphNode) {
     this.showLoraInfoDialog();
   }
 
-  onLoraClick(event: CanvasMouseEvent, pos: Point, node: RgthreePowerLoraLoader) {
+  onLoraClick(event: CanvasPointerEvent, pos: Point, node: RgthreePowerLoraLoader) {
     node.showLoraChooser(event, (value: string) => {
       this.value.lora = value;
       this.loraInfo = null;
       this.getLoraInfo();
+      this.redraw();
     });
     this.cancelMouseDown();
   }
 
-  onStrengthDecDown(event: CanvasMouseEvent, pos: Point, node: TLGraphNode) {
+  onStrengthDecDown(event: CanvasPointerEvent, pos: Point, node: TLGraphNode) {
     this.stepStrength(-1, false);
   }
-  onStrengthIncDown(event: CanvasMouseEvent, pos: Point, node: TLGraphNode) {
+  onStrengthIncDown(event: CanvasPointerEvent, pos: Point, node: TLGraphNode) {
     this.stepStrength(1, false);
   }
-  onStrengthTwoDecDown(event: CanvasMouseEvent, pos: Point, node: TLGraphNode) {
+  onStrengthTwoDecDown(event: CanvasPointerEvent, pos: Point, node: TLGraphNode) {
     this.stepStrength(-1, true);
   }
-  onStrengthTwoIncDown(event: CanvasMouseEvent, pos: Point, node: TLGraphNode) {
+  onStrengthTwoIncDown(event: CanvasPointerEvent, pos: Point, node: TLGraphNode) {
     this.stepStrength(1, true);
   }
 
-  onStrengthAnyMove(event: CanvasMouseEvent, pos: Point, node: TLGraphNode) {
+  onStrengthAnyMove(event: CanvasPointerEvent, pos: Point, node: TLGraphNode) {
     this.doOnStrengthAnyMove(event, false);
   }
 
-  onStrengthTwoAnyMove(event: CanvasMouseEvent, pos: Point, node: TLGraphNode) {
+  onStrengthTwoAnyMove(event: CanvasPointerEvent, pos: Point, node: TLGraphNode) {
     this.doOnStrengthAnyMove(event, true);
   }
 
-  private doOnStrengthAnyMove(event: CanvasMouseEvent, isTwo = false) {
+  private doOnStrengthAnyMove(event: CanvasPointerEvent, isTwo = false) {
     if (event.deltaX) {
       let prop: "strengthTwo" | "strength" = isTwo ? "strengthTwo" : "strength";
       this.haveMouseMovedStrength = true;
@@ -836,7 +857,15 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget<PowerLoraLoaderWidgetValue
     if (this.haveMouseMovedStrength) return;
     let prop: "strengthTwo" | "strength" = isTwo ? "strengthTwo" : "strength";
     const canvas = app.canvas as LGraphCanvas;
-    canvas.prompt("Value", this.value[prop]!, (v: string) => (this.value[prop] = Number(v)), event);
+    canvas.prompt(
+      "Value",
+      this.value[prop]!,
+      (v: string) => {
+        this.value[prop] = Number(v);
+        this.redraw();
+      },
+      event,
+    );
   }
 
   override onMouseUp(event: CanvasPointerEvent, pos: Point, node: TLGraphNode): boolean | void {
@@ -871,7 +900,12 @@ class PowerLoraLoaderWidget extends RgthreeBaseWidget<PowerLoraLoaderWidgetValue
       } else {
         promise = Promise.resolve(null);
       }
-      this.loraInfoPromise = promise.then((v) => (this.loraInfo = v));
+      this.loraInfoPromise = promise.then((v) => {
+        this.loraInfo = v;
+        // The info icon is drawn from this, and Nodes 2.0 only repaints a widget when asked to.
+        this.redraw();
+        return v;
+      });
     }
     return this.loraInfoPromise;
   }

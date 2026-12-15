@@ -1,5 +1,5 @@
 import { app } from "../../scripts/app.js";
-import { PassThroughFollowing, addConnectionLayoutSupport, changeModeOfNodes, getConnectedInputNodesAndFilterPassThroughs, getConnectedOutputNodesAndFilterPassThroughs, } from "./utils.js";
+import { PassThroughFollowing, addConnectionLayoutSupport, addVueNodeOverlay, changeModeOfNodes, getConnectedInputNodesAndFilterPassThroughs, getConnectedOutputNodesAndFilterPassThroughs, } from "./utils.js";
 import { wait } from "../../rgthree/common/shared_utils.js";
 import { BaseCollectorNode } from "./base_node_collector.js";
 import { NodeTypesString, stripRgthree } from "./constants.js";
@@ -33,10 +33,42 @@ class NodeModeRelay extends BaseCollectorNode {
         super(title);
         this.inputsPassThroughFollowing = PassThroughFollowing.ALL;
         this.comfyClass = NodeTypesString.NODE_MODE_RELAY;
+        this.vueOverlayEl = null;
         this.properties["on_muted_inputs"] = "MUTE";
         this.properties["on_bypassed_inputs"] = "BYPASS";
         this.properties["on_any_active_inputs"] = "ACTIVE";
         this.onConstructed();
+        this.removeVueOverlay = addVueNodeOverlay(this, (el) => this.updateVueOverlay(el));
+    }
+    onRemoved() {
+        super.onRemoved();
+        this.removeVueOverlay();
+    }
+    updateVueOverlay(nodeEl) {
+        var _a;
+        let label = "";
+        if (!((_a = this.flags) === null || _a === void 0 ? void 0 : _a.collapsed) &&
+            (this.properties["on_muted_inputs"] !== "MUTE" ||
+                this.properties["on_bypassed_inputs"] !== "BYPASS" ||
+                this.properties["on_any_active_inputs"] != "ACTIVE")) {
+            label = `*(MUTE > ${this.properties["on_muted_inputs"]},  `;
+            label += `BYPASS > ${this.properties["on_bypassed_inputs"]},  `;
+            label += `ACTIVE > ${this.properties["on_any_active_inputs"]})`;
+        }
+        if (!this.vueOverlayEl) {
+            this.vueOverlayEl = document.createElement("div");
+            this.vueOverlayEl.style.cssText =
+                "position:absolute;left:15px;right:15px;bottom:0;pointer-events:none;" +
+                    "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+            this.vueOverlayEl.style.color = LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
+            this.vueOverlayEl.style.font = `italic ${LiteGraph.NODE_SUBTEXT_SIZE - 2}px Arial`;
+        }
+        if (this.vueOverlayEl.parentElement !== nodeEl) {
+            nodeEl.append(this.vueOverlayEl);
+        }
+        if (this.vueOverlayEl.textContent !== label) {
+            this.vueOverlayEl.textContent = label;
+        }
     }
     onConstructed() {
         this.addOutput("REPEATER", "_NODE_REPEATER_", {

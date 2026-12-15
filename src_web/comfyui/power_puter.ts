@@ -4,7 +4,7 @@ import type {
   IWidget,
   IContextMenuValue,
   Point,
-  CanvasMouseEvent,
+  CanvasPointerEvent,
 } from "@comfyorg/frontend";
 
 import {app} from "scripts/app.js";
@@ -221,7 +221,7 @@ class OutputsWidget extends RgthreeBaseWidget<OutputsWidgetValue> {
 
   /** Displays the menu to choose a new output type. */
   onAddChipDown(
-    event: CanvasMouseEvent,
+    event: CanvasPointerEvent,
     pos: Point,
     node: LGraphNode,
     bounds: RgthreeBaseWidgetBounds,
@@ -245,7 +245,7 @@ class OutputsWidget extends RgthreeBaseWidget<OutputsWidgetValue> {
 
   /** Displays a context menu tied to an output chip within our widget. */
   onOutputChipDown(
-    event: CanvasMouseEvent,
+    event: CanvasPointerEvent,
     pos: Point,
     node: LGraphNode,
     bounds: RgthreeBaseWidgetBounds,
@@ -266,7 +266,7 @@ class OutputsWidget extends RgthreeBaseWidget<OutputsWidgetValue> {
         }
         const output = this.node.outputs[index]!;
         if (value.toLocaleLowerCase().includes("delete")) {
-          if (output.links?.length) {
+          if (this.node.isOutputConnected(index)) {
             rgthree.showMessage({
               id: "puter-remove-linked-output",
               type: "warn",
@@ -280,7 +280,7 @@ class OutputsWidget extends RgthreeBaseWidget<OutputsWidgetValue> {
           this.node.scheduleStabilize();
           return;
         }
-        if (output.links?.length && value !== "*") {
+        if (this.node.isOutputConnected(index) && value !== "*") {
           rgthree.showMessage({
             id: "puter-remove-linked-output",
             type: "warn",
@@ -326,11 +326,11 @@ class OutputsWidget extends RgthreeBaseWidget<OutputsWidgetValue> {
     height = this.neededHeight;
     const margin = 10;
     const innerMargin = margin * 0.33;
-    const width = node.size[0] - margin * 2;
+    const width = w - margin * 2;
     let borderRadius = LiteGraph.NODE_WIDGET_HEIGHT * 0.5;
     let midY = posY + height * 0.5;
     let posX = margin;
-    let rposX = node.size[0] - margin;
+    let rposX = w - margin;
 
     // Draw the background encompassing everything, and move our current posX's to create space from
     // the border.

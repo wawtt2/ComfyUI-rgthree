@@ -3,7 +3,36 @@
  * added here mostly because @comfyorg/comfyui-frontend-types hasn't exported them oir they weren't
  * available.
  */
+import type {
+  ComfyApp,
+  IBaseWidget,
+  INodeInputSlot,
+  INodeOutputSlot,
+  LGraphNode,
+  Point,
+} from "@comfyorg/frontend";
 import type {SerializedGraph} from './index.js';
+
+/** ComfyUI's workflow JSON. Declared, but not exported, by @comfyorg/frontend. */
+export type ComfyWorkflowJSON = NonNullable<Parameters<ComfyApp["loadGraphData"]>[0]>;
+
+/** Options for `LGraphNode.connectByType`. Declared, but not exported, by @comfyorg/frontend. */
+export type ConnectByTypeOptions = NonNullable<Parameters<LGraphNode["connectByType"]>[3]>;
+
+/** A node property value. Declared, but not exported, by @comfyorg/frontend. */
+export type NodeProperty = NonNullable<LGraphNode["properties"]>[string];
+
+/**
+ * The slot data LiteGraph passes to `getSlotMenuOptions` (and that rgthree-comfy fakes in order to
+ * show a menu for a widget). Declared, but not exported, by @comfyorg/frontend.
+ */
+export type FoundSlot = {
+  input?: INodeInputSlot | null;
+  output?: INodeOutputSlot | null;
+  widget?: IBaseWidget;
+  slot: number;
+  link_pos: Point;
+};
 
 export type getPngMetadata = (file: File | Blob) => { workflow?: string; prompt?: string };
 export type getWebpMetadata = (file: File | Blob) => {

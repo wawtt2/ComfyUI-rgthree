@@ -3,7 +3,7 @@ import type {
   LGraphCanvas,
   LGraphNode,
   Point,
-  CanvasMouseEvent,
+  CanvasPointerEvent,
   Subgraph,
 } from "@comfyorg/frontend";
 
@@ -115,7 +115,7 @@ export class Bookmark extends RgthreeBaseVirtualNode {
    * shortcut_key, so we check if it exists and then add our own event listener so we can track the
    * keys down for the user. Note, blocks drag if the return is truthy.
    */
-  override onMouseDown(event: CanvasMouseEvent, pos: Point, graphCanvas: LGraphCanvas): boolean {
+  override onMouseDown(event: CanvasPointerEvent, pos: Point, graphCanvas: LGraphCanvas): boolean {
     const input = query<HTMLInputElement>(".graphdialog > input.value");
     if (input && input.value === this.widgets[0]?.value) {
       input.addEventListener("keydown", (e) => {

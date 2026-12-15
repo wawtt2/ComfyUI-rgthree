@@ -1,12 +1,12 @@
 import { app } from "../../scripts/app.js";
 import { rgthree } from "./rgthree.js";
-import { getGroupNodes, getOutputNodes } from "./utils.js";
+import { getGroupNodes, getOutputNodes, getSelectedNodes } from "./utils.js";
 import { SERVICE as CONFIG_SERVICE } from "./services/config_service.js";
 function showQueueNodesMenuIfOutputNodesAreSelected(existingOptions) {
     if (CONFIG_SERVICE.getConfigValue("features.menu_queue_selected_nodes") === false) {
         return;
     }
-    const outputNodes = getOutputNodes(Object.values(app.canvas.selected_nodes));
+    const outputNodes = getOutputNodes(getSelectedNodes());
     const menuItem = {
         content: `Queue Selected Output Nodes (rgthree) &nbsp;`,
         className: "rgthree-contextmenu-item",

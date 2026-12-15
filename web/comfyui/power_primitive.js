@@ -70,16 +70,16 @@ class RgthreePowerPrimitive extends RgthreeBaseServerNode {
         this.setTypedData();
     }
     setTypedData() {
-        var _a, _b, _c, _d;
-        var _e;
+        var _a, _b;
+        var _c;
         const name = "value";
         const type = this.outputTypeWidget.value;
-        const linked = !!((_b = (_a = this.inputs) === null || _a === void 0 ? void 0 : _a[0]) === null || _b === void 0 ? void 0 : _b.link);
+        const linked = this.isInputConnected(0);
         const newTypeState = `${type}|${linked}`;
         if (this.typeState == newTypeState)
             return;
         this.typeState = newTypeState;
-        let value = (_e = (_c = this.valueWidget) === null || _c === void 0 ? void 0 : _c.value) !== null && _e !== void 0 ? _e : null;
+        let value = (_c = (_a = this.valueWidget) === null || _a === void 0 ? void 0 : _a.value) !== null && _c !== void 0 ? _c : null;
         let newIndex = this.widgets.indexOf(this.valueWidget);
         if (this.valueWidget) {
             this.removeWidget(this.valueWidget);
@@ -124,7 +124,7 @@ class RgthreePowerPrimitive extends RgthreeBaseServerNode {
         }
         moveArrayItem(this.widgets, newWidget, newIndex);
         this.valueWidget = newWidget;
-        if (!((_d = this.inputs) === null || _d === void 0 ? void 0 : _d.length)) {
+        if (!((_b = this.inputs) === null || _b === void 0 ? void 0 : _b.length)) {
             this.addInput("value", "*", { widget: this.valueWidget });
         }
         else {

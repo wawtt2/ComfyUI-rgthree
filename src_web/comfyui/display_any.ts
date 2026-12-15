@@ -20,13 +20,20 @@ app.registerExtension({
       nodeType.prototype.onNodeCreated = function () {
         onNodeCreated ? onNodeCreated.apply(this, []) : undefined;
 
-        (this as any).showValueWidget = ComfyWidgets["STRING"](
+        const showValueWidget = ComfyWidgets["STRING"](
           this,
           "output",
           ["STRING", {multiline: true}],
           app,
         ).widget;
-        (this as any).showValueWidget.inputEl!.readOnly = true;
+        (this as any).showValueWidget = showValueWidget;
+        // `inputEl` was renamed to `element`; Nodes 2.0 renders its own textarea, which only honors
+        // the widget's `read_only` option.
+        const inputEl = (showValueWidget as any).element ?? (showValueWidget as any).inputEl;
+        if (inputEl) {
+          inputEl.readOnly = true;
+        }
+        (showValueWidget.options as any).read_only = true;
         (this as any).showValueWidget.serializeValue = async (node: TLGraphNode, index: number) => {
           const n =
             rgthree.getNodeFromInitialGraphToPromptSerializedWorkflowBecauseComfyUIBrokeStuff(node);

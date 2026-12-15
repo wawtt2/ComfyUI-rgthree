@@ -3,6 +3,7 @@ import { wait } from "../../rgthree/common/shared_utils.js";
 import { rgthree } from "./rgthree.js";
 export class PowerPrompt {
     constructor(node, nodeData) {
+        var _a;
         this.combos = {};
         this.combosValues = {};
         this.configuring = false;
@@ -11,7 +12,8 @@ export class PowerPrompt {
         this.node.properties["combos_filter"] = "";
         this.nodeData = nodeData;
         this.isSimple = this.nodeData.name.includes("Simple");
-        this.promptEl = node.widgets[0].inputEl;
+        const promptWidget = node.widgets[0];
+        this.promptEl = (_a = promptWidget.element) !== null && _a !== void 0 ? _a : promptWidget.inputEl;
         this.addAndHandleKeyboardLoraEditWeight();
         this.patchNodeRefresh();
         const oldConfigure = this.node.configure;
@@ -67,7 +69,7 @@ export class PowerPrompt {
         };
         for (let i = this.node.widgets.length - 1; i >= 0; i--) {
             if (this.shouldRemoveServerWidget(this.node.widgets[i])) {
-                this.node.widgets.splice(i, 1);
+                this.node.removeWidget(this.node.widgets[i]);
             }
         }
         this.refreshCombos(nodeData);
@@ -82,8 +84,8 @@ export class PowerPrompt {
         if (this.configuring || rgthree.loadingApiJson) {
             return;
         }
-        const clipLinked = this.node.inputs.some((i) => i.name.includes("clip") && !!i.link);
-        const modelLinked = this.node.inputs.some((i) => i.name.includes("model") && !!i.link);
+        const clipLinked = this.node.inputs.some((i, index) => i.name.includes("clip") && this.node.isInputConnected(index));
+        const modelLinked = this.node.inputs.some((i, index) => i.name.includes("model") && this.node.isInputConnected(index));
         for (const output of this.node.outputs) {
             const type = output.type.toLowerCase();
             if (type.includes("model")) {
@@ -174,7 +176,7 @@ export class PowerPrompt {
                         this.combos[key].value = values[0];
                     }
                     else if (!shouldShow && this.combos[key]) {
-                        this.node.widgets.splice(this.node.widgets.indexOf(this.combos[key]), 1);
+                        this.node.removeWidget(this.combos[key]);
                         delete this.combos[key];
                     }
                 }
@@ -184,23 +186,48 @@ export class PowerPrompt {
             }
         }
     }
+    get promptWidget() {
+        var _a;
+        var _b;
+        return (_b = (_a = this.node.widgets) === null || _a === void 0 ? void 0 : _a[0]) !== null && _b !== void 0 ? _b : null;
+    }
+    getLivePromptEl() {
+        var _a;
+        var _b;
+        if ((_a = this.promptEl) === null || _a === void 0 ? void 0 : _a.isConnected) {
+            return this.promptEl;
+        }
+        const nodeEl = document.querySelector(`[data-node-id="${CSS.escape(String(this.node.id))}"]`);
+        return (_b = nodeEl === null || nodeEl === void 0 ? void 0 : nodeEl.querySelector("textarea")) !== null && _b !== void 0 ? _b : null;
+    }
     insertSelectionText(text) {
-        if (!this.promptEl) {
+        var _a;
+        const widget = this.promptWidget;
+        if (!widget) {
             console.error("Asked to insert text, but no textbox found.");
             return;
         }
-        let prompt = this.promptEl.value;
-        let first = prompt.substring(0, this.promptEl.selectionEnd).replace(/ +$/, "");
+        const el = this.getLivePromptEl();
+        const prompt = el ? el.value : String((_a = widget.value) !== null && _a !== void 0 ? _a : "");
+        const caret = el ? el.selectionEnd : prompt.length;
+        let first = prompt.substring(0, caret).replace(/ +$/, "");
         first = first + (["\n"].includes(first[first.length - 1]) ? "" : first.length ? " " : "");
-        let second = prompt.substring(this.promptEl.selectionEnd).replace(/^ +/, "");
+        let second = prompt.substring(caret).replace(/^ +/, "");
         second = (["\n"].includes(second[0]) ? "" : second.length ? " " : "") + second;
-        this.promptEl.value = first + text + second;
-        this.promptEl.focus();
-        this.promptEl.selectionStart = first.length;
-        this.promptEl.selectionEnd = first.length + text.length;
+        widget.value = first + text + second;
+        if (el) {
+            const selectInserted = () => {
+                el.selectionStart = first.length;
+                el.selectionEnd = first.length + text.length;
+            };
+            el.focus();
+            selectInserted();
+            requestAnimationFrame(() => el.isConnected && selectInserted());
+        }
     }
     addAndHandleKeyboardLoraEditWeight() {
-        this.promptEl.addEventListener("keydown", (event) => {
+        var _a;
+        const handleKeyDown = (event, promptEl) => {
             var _a;
             var _b;
             if (!(event.key === "ArrowUp" || event.key === "ArrowDown"))
@@ -208,9 +235,9 @@ export class PowerPrompt {
             if (!event.ctrlKey && !event.metaKey)
                 return;
             const delta = event.shiftKey ? 0.01 : 0.1;
-            let start = this.promptEl.selectionStart;
-            let end = this.promptEl.selectionEnd;
-            let fullText = this.promptEl.value;
+            let start = promptEl.selectionStart;
+            let end = promptEl.selectionEnd;
+            let fullText = promptEl.value;
             let selectedText = fullText.substring(start, end);
             if (!selectedText) {
                 const stopOn = "<>()\r\n\t";
@@ -236,18 +263,36 @@ export class PowerPrompt {
             let weight = (_b = Number((_a = selectedText.match(/:(-?\d*(\.\d*)?)>$/)) === null || _a === void 0 ? void 0 : _a[1])) !== null && _b !== void 0 ? _b : 1;
             weight += event.key === "ArrowUp" ? delta : -delta;
             const updatedText = selectedText.replace(/(:-?\d*(\.\d*)?)?>$/, `:${weight.toFixed(2)}>`);
-            this.promptEl.setRangeText(updatedText, start, end, "select");
+            promptEl.setRangeText(updatedText, start, end, "select");
+            promptEl.dispatchEvent(new Event("input", { bubbles: true }));
             event.preventDefault();
             event.stopPropagation();
-        });
+        };
+        (_a = this.promptEl) === null || _a === void 0 ? void 0 : _a.addEventListener("keydown", (event) => handleKeyDown(event, this.promptEl));
+        this.boundOnWindowKeyDown = (event) => {
+            const target = event.target;
+            if (!(target instanceof HTMLTextAreaElement))
+                return;
+            if (!target.closest(`[data-node-id="${CSS.escape(String(this.node.id))}"]`))
+                return;
+            handleKeyDown(event, target);
+        };
+        window.addEventListener("keydown", this.boundOnWindowKeyDown, true);
     }
     patchNodeRefresh() {
         this.boundOnFreshNodeDefs = this.onFreshNodeDefs.bind(this);
         api.addEventListener("fresh-node-defs", this.boundOnFreshNodeDefs);
+        this.node.refreshComboInNode = (defs) => {
+            const nodeData = defs === null || defs === void 0 ? void 0 : defs[this.nodeData.name];
+            if (nodeData) {
+                this.refreshCombos(nodeData);
+            }
+        };
         const oldNodeRemoved = this.node.onRemoved;
         this.node.onRemoved = () => {
             oldNodeRemoved === null || oldNodeRemoved === void 0 ? void 0 : oldNodeRemoved.call(this.node);
             api.removeEventListener("fresh-node-defs", this.boundOnFreshNodeDefs);
+            window.removeEventListener("keydown", this.boundOnWindowKeyDown, true);
         };
     }
 }

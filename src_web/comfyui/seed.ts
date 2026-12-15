@@ -117,12 +117,12 @@ class RgthreeSeed extends RgthreeBaseServerNode {
   override onNodeCreated() {
     super.onNodeCreated?.();
     // Grab the already available widgets, and remove the built-in control_after_generate
-    for (const [i, w] of this.widgets.entries()) {
+    for (const w of [...this.widgets]) {
       if (w.name === "seed") {
         this.seedWidget = w; // as ComfyWidget;
         this.seedWidget.value = SPECIAL_SEED_RANDOM;
       } else if (w.name === "control_after_generate") {
-        this.widgets.splice(i, 1);
+        this.removeWidget(w);
       }
     }
 
@@ -209,22 +209,28 @@ class RgthreeSeed extends RgthreeBaseServerNode {
 
   addLastSeedValue() {
     if (this.lastSeedValue) return;
-    this.lastSeedValue = ComfyWidgets["STRING"](
+    const widget = ComfyWidgets["STRING"](
       this,
       "last_seed",
       ["STRING", {multiline: true}],
       app,
     ).widget as unknown as IWidget;
-    this.lastSeedValue!.inputEl!.readOnly = true;
-    this.lastSeedValue!.inputEl!.style.fontSize = "0.75rem";
-    this.lastSeedValue!.inputEl!.style.textAlign = "center";
+    this.lastSeedValue = widget;
+    // `inputEl` was renamed to `element`; Nodes 2.0 renders its own textarea, which only honors
+    // the widget's `read_only` option.
+    const inputEl = (widget as any).element ?? (widget as any).inputEl;
+    if (inputEl) {
+      inputEl.readOnly = true;
+      inputEl.style.fontSize = "0.75rem";
+      inputEl.style.textAlign = "center";
+    }
+    (widget.options as any).read_only = true;
     this.computeSize();
   }
 
   removeLastSeedValue() {
     if (!this.lastSeedValue) return;
-    this.lastSeedValue!.inputEl!.remove();
-    this.widgets.splice(this.widgets.indexOf(this.lastSeedValue), 1);
+    this.removeWidget(this.lastSeedValue);
     this.lastSeedValue = null;
     this.computeSize();
   }

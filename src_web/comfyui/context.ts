@@ -6,8 +6,8 @@ import type {
   LGraphNode as TLGraphNode,
   LLink,
   ISlotType,
-  ConnectByTypeOptions,
 } from "@comfyorg/frontend";
+import type {ConnectByTypeOptions} from "typings/comfy.js";
 
 import {app} from "scripts/app.js";
 import {
@@ -134,7 +134,7 @@ export class BaseContextNode extends RgthreeBaseServerNode {
       // Unfortunately, we don't know which are null now, so we'll just connect any that are
       // not already connected.
       for (const [index, input] of (targetNode.inputs || []).entries()) {
-        if (input.link && !ctrlKey) {
+        if (targetNode.isInputConnected(index) && !ctrlKey) {
           continue;
         }
         const thisOutputSlot = findMatchingIndexByTypeOrName(targetNode, input, this.outputs);
@@ -174,7 +174,7 @@ export class BaseContextNode extends RgthreeBaseServerNode {
       // Unfortunately, we don't know which are null now, so we'll just connect any that are
       // not already connected.
       for (const [index, output] of (sourceNode.outputs || []).entries()) {
-        if (output.links?.length && !ctrlKey) {
+        if (sourceNode.isOutputConnected(index) && !ctrlKey) {
           continue;
         }
         const thisInputSlot = findMatchingIndexByTypeOrName(sourceNode, output, this.inputs);

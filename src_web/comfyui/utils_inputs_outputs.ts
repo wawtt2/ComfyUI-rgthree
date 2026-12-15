@@ -7,7 +7,7 @@ export function removeUnusedInputsFromEnd(node: LGraphNode, minNumber = 1, nameM
   // have debounced cleanup tasks.
   if ((node as RgthreeBaseNode).removed) return;
   for (let i = node.inputs.length - 1; i >= minNumber; i--) {
-    if (!node.inputs[i]?.link) {
+    if (!node.isInputConnected(i)) {
       if (!nameMatch || nameMatch.test(node.inputs[i]!.name)) {
         node.removeInput(i);
       }

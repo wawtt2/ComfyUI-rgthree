@@ -6,6 +6,7 @@
  */
 
 import {app} from "scripts/app.js";
+import {getInputLink} from "./utils.js";
 
 import type {INodeInputSlot, INodeOutputSlot, InputSpec, LGraphNode, LinkId} from "@comfyorg/frontend";
 
@@ -90,9 +91,11 @@ export function setWidgetConfig(
   }
 
   if ("link" in slot) {
-    const link = app.graph.links[(slot as INodeInputSlot)?.link ?? -1 as LinkId];
+    const node = (slot as any).node as LGraphNode | undefined;
+    const index = node?.inputs.indexOf(slot as INodeInputSlot) ?? -1;
+    const link = node && index > -1 ? getInputLink(node, index) : null;
     if (link) {
-      const originNode = app.graph.getNodeById(link.origin_id);
+      const originNode = (node!.graph ?? app.graph).getNodeById(link.origin_id);
       if (originNode && isPrimitiveNode(originNode)) {
         if (config) {
           originNode.recreateWidget();

@@ -6,9 +6,9 @@ import type {
   INodeOutputSlot,
   INodeInputSlot,
   LinkId,
-  ComfyWorkflowJSON,
   NodeId,
 } from "@comfyorg/frontend";
+import type {ComfyWorkflowJSON} from "typings/comfy.js";
 
 /**
  * The bad links data returned from either a fixer `check()`, or the results of a `fix()` call.

@@ -17,11 +17,13 @@ import {rgthree} from "./rgthree.js";
 export class PowerPrompt {
   readonly isSimple: boolean;
   readonly node: LGraphNode;
+  /** The DOM widget's own textarea. Nodes 2.0 does not mount it (it draws its own). */
   readonly promptEl: HTMLTextAreaElement;
   nodeData: ComfyNodeDef;
   readonly combos: {[key: string]: IComboWidget} = {};
   readonly combosValues: {[key: string]: string[]} = {};
   boundOnFreshNodeDefs!: (event: CustomEvent) => void;
+  boundOnWindowKeyDown!: (event: KeyboardEvent) => void;
 
   private configuring = false;
 
@@ -34,7 +36,8 @@ export class PowerPrompt {
     this.nodeData = nodeData;
     this.isSimple = this.nodeData.name.includes("Simple");
 
-    this.promptEl = (node.widgets![0]! as any).inputEl;
+    const promptWidget = node.widgets![0]! as any;
+    this.promptEl = promptWidget.element ?? promptWidget.inputEl;
     this.addAndHandleKeyboardLoraEditWeight();
 
     this.patchNodeRefresh();
@@ -121,7 +124,7 @@ export class PowerPrompt {
     // this.node.widgets.splice(1);
     for (let i = this.node.widgets!.length - 1; i >= 0; i--) {
       if (this.shouldRemoveServerWidget(this.node.widgets![i]!)) {
-        this.node.widgets!.splice(i, 1);
+        this.node.removeWidget(this.node.widgets![i]!);
       }
     }
 
@@ -151,8 +154,12 @@ export class PowerPrompt {
       return;
     }
     // If our first input is connected, then we can show the proper output.
-    const clipLinked = this.node.inputs.some((i) => i.name.includes("clip") && !!i.link);
-    const modelLinked = this.node.inputs.some((i) => i.name.includes("model") && !!i.link);
+    const clipLinked = this.node.inputs.some(
+      (i, index) => i.name.includes("clip") && this.node.isInputConnected(index),
+    );
+    const modelLinked = this.node.inputs.some(
+      (i, index) => i.name.includes("model") && this.node.isInputConnected(index),
+    );
     for (const output of this.node.outputs) {
       const type = (output.type as string).toLowerCase();
       if (type.includes("model")) {
@@ -262,7 +269,7 @@ export class PowerPrompt {
             this.combos[key]!.options!.values = values;
             this.combos[key]!.value = values[0]!;
           } else if (!shouldShow && this.combos[key]) {
-            this.node.widgets!.splice(this.node.widgets!.indexOf(this.combos[key]!), 1);
+            this.node.removeWidget(this.combos[key]!);
             delete this.combos[key];
           }
         } else if (key.startsWith("values")) {
@@ -272,22 +279,51 @@ export class PowerPrompt {
     }
   }
 
+  /** The prompt widget; its `value` is the source of truth for both renderers. */
+  private get promptWidget(): IBaseWidget | null {
+    return this.node.widgets?.[0] ?? null;
+  }
+
+  /**
+   * The textarea the user is actually typing in. Nodes 2.0 does not mount the DOM widget's own
+   * element, it draws its own textarea, so fall back to the one inside this node's element.
+   */
+  private getLivePromptEl(): HTMLTextAreaElement | null {
+    if (this.promptEl?.isConnected) {
+      return this.promptEl;
+    }
+    const nodeEl = document.querySelector(
+      `[data-node-id="${CSS.escape(String(this.node.id))}"]`,
+    );
+    return nodeEl?.querySelector("textarea") ?? null;
+  }
+
   insertSelectionText(text: string) {
-    if (!this.promptEl) {
+    const widget = this.promptWidget;
+    if (!widget) {
       console.error("Asked to insert text, but no textbox found.");
       return;
     }
-    let prompt = this.promptEl.value;
+    const el = this.getLivePromptEl();
+    const prompt = el ? el.value : String(widget.value ?? "");
     // Use selectionEnd as the split; if we have highlighted text, then we likely don't want to
     // overwrite it (we could have just deleted it more easily).
-    let first = prompt.substring(0, this.promptEl.selectionEnd).replace(/ +$/, "");
+    const caret = el ? el.selectionEnd : prompt.length;
+    let first = prompt.substring(0, caret).replace(/ +$/, "");
     first = first + (["\n"].includes(first[first.length - 1]!) ? "" : first.length ? " " : "");
-    let second = prompt.substring(this.promptEl.selectionEnd).replace(/^ +/, "");
+    let second = prompt.substring(caret).replace(/^ +/, "");
     second = (["\n"].includes(second[0]!) ? "" : second.length ? " " : "") + second;
-    this.promptEl.value = first + text + second;
-    this.promptEl.focus();
-    this.promptEl.selectionStart = first.length;
-    this.promptEl.selectionEnd = first.length + text.length;
+    widget.value = first + text + second;
+    if (el) {
+      const selectInserted = () => {
+        el.selectionStart = first.length;
+        el.selectionEnd = first.length + text.length;
+      };
+      el.focus();
+      selectInserted();
+      // Nodes 2.0 patches the textarea's value on the next frame, which moves the caret to the end.
+      requestAnimationFrame(() => el.isConnected && selectInserted());
+    }
   }
 
   /**
@@ -297,7 +333,7 @@ export class PowerPrompt {
    * be able to intercept and cancel the bubble if we're doing the same action within the lora tag.
    */
   addAndHandleKeyboardLoraEditWeight() {
-    this.promptEl.addEventListener("keydown", (event: KeyboardEvent) => {
+    const handleKeyDown = (event: KeyboardEvent, promptEl: HTMLTextAreaElement) => {
       // If we're not doing a ctrl/cmd + arrow key, then bail.
       if (!(event.key === "ArrowUp" || event.key === "ArrowDown")) return;
       if (!event.ctrlKey && !event.metaKey) return;
@@ -305,9 +341,9 @@ export class PowerPrompt {
       // We can acutally do better too, let's make it .1 by default, and .01 if also holding shift.
       const delta = event.shiftKey ? 0.01 : 0.1;
 
-      let start = this.promptEl.selectionStart;
-      let end = this.promptEl.selectionEnd;
-      let fullText = this.promptEl.value;
+      let start = promptEl.selectionStart;
+      let end = promptEl.selectionEnd;
+      let fullText = promptEl.value;
       let selectedText = fullText.substring(start, end);
 
       // We don't care about fully rewriting Comfy.EditAttention, we just want to see if our
@@ -342,10 +378,24 @@ export class PowerPrompt {
       const updatedText = selectedText.replace(/(:-?\d*(\.\d*)?)?>$/, `:${weight.toFixed(2)}>`);
 
       // Handle the new value and cancel the bubble so Comfy.EditAttention doesn't also try.
-      this.promptEl.setRangeText(updatedText, start, end, "select");
+      promptEl.setRangeText(updatedText, start, end, "select");
+      // `setRangeText` does not fire an input event, so tell the widget its value changed.
+      promptEl.dispatchEvent(new Event("input", {bubbles: true}));
       event.preventDefault();
       event.stopPropagation();
-    });
+    };
+
+    this.promptEl?.addEventListener("keydown", (event) => handleKeyDown(event, this.promptEl));
+
+    // Nodes 2.0 renders its own textarea inside the node's element, so listen for keydowns there
+    // too. Capture on window so we can cancel the bubble before Comfy.EditAttention sees it.
+    this.boundOnWindowKeyDown = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLTextAreaElement)) return;
+      if (!target.closest(`[data-node-id="${CSS.escape(String(this.node.id))}"]`)) return;
+      handleKeyDown(event, target);
+    };
+    window.addEventListener("keydown", this.boundOnWindowKeyDown, true);
   }
 
   /**
@@ -357,10 +407,19 @@ export class PowerPrompt {
   patchNodeRefresh() {
     this.boundOnFreshNodeDefs = this.onFreshNodeDefs.bind(this);
     api.addEventListener("fresh-node-defs", this.boundOnFreshNodeDefs as EventListener);
+    // ComfyUI's "Refresh" now goes through `app.reloadNodeDefs`, which does not call
+    // `api.getNodeDefs` (so the event above never fires) but does ask each node to refresh.
+    this.node.refreshComboInNode = (defs) => {
+      const nodeData = defs?.[this.nodeData.name];
+      if (nodeData) {
+        this.refreshCombos(nodeData);
+      }
+    };
     const oldNodeRemoved = this.node.onRemoved;
     this.node.onRemoved = () => {
       oldNodeRemoved?.call(this.node);
       api.removeEventListener("fresh-node-defs", this.boundOnFreshNodeDefs as EventListener);
+      window.removeEventListener("keydown", this.boundOnWindowKeyDown, true);
     };
   }
 }

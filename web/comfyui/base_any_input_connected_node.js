@@ -37,16 +37,15 @@ export class BaseAnyInputConnectedNode extends RgthreeBaseVirtualNode {
         return this.schedulePromise;
     }
     stabilizeInputsOutputs() {
-        var _a;
         let changed = false;
-        const hasEmptyInput = !((_a = this.inputs[this.inputs.length - 1]) === null || _a === void 0 ? void 0 : _a.link);
+        const hasEmptyInput = !this.isInputConnected(this.inputs.length - 1);
         if (!hasEmptyInput) {
             this.addInput("", "*");
             changed = true;
         }
         for (let index = this.inputs.length - 2; index >= 0; index--) {
             const input = this.inputs[index];
-            if (!input.link) {
+            if (!this.isInputConnected(index)) {
                 this.removeInput(index);
                 changed = true;
             }
@@ -167,7 +166,7 @@ export class BaseAnyInputConnectedNode extends RgthreeBaseVirtualNode {
     }
     connectByTypeOutput(slot, sourceNode, sourceSlotType, optsIn) {
         const lastInput = this.inputs[this.inputs.length - 1];
-        if (!(lastInput === null || lastInput === void 0 ? void 0 : lastInput.link) && (lastInput === null || lastInput === void 0 ? void 0 : lastInput.type) === "*") {
+        if (!this.isInputConnected(this.inputs.length - 1) && (lastInput === null || lastInput === void 0 ? void 0 : lastInput.type) === "*") {
             var sourceSlot = sourceNode.findOutputSlotByType(sourceSlotType, false, true);
             return sourceNode.connect(sourceSlot, this, slot);
         }
@@ -194,7 +193,7 @@ const oldLGraphNodeConnectByType = LGraphNode.prototype.connectByType;
 LGraphNode.prototype.connectByType = function connectByType(slot, targetNode, targetSlotType, optsIn) {
     if (targetNode.inputs) {
         for (const [index, input] of targetNode.inputs.entries()) {
-            if (!input.link && input.type === "*") {
+            if (!targetNode.isInputConnected(index) && input.type === "*") {
                 this.connect(slot, targetNode, index);
                 return null;
             }

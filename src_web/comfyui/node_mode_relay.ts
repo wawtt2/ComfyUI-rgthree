@@ -13,6 +13,7 @@ import {app} from "scripts/app.js";
 import {
   PassThroughFollowing,
   addConnectionLayoutSupport,
+  addVueNodeOverlay,
   changeModeOfNodes,
   getConnectedInputNodesAndFilterPassThroughs,
   getConnectedOutputNodesAndFilterPassThroughs,
@@ -84,6 +85,46 @@ class NodeModeRelay extends BaseCollectorNode {
     this.properties["on_any_active_inputs"] = "ACTIVE";
 
     this.onConstructed();
+    this.removeVueOverlay = addVueNodeOverlay(this, (el) => this.updateVueOverlay(el));
+  }
+
+  private readonly removeVueOverlay: () => void;
+  private vueOverlayEl: HTMLElement | null = null;
+
+  override onRemoved(): void {
+    super.onRemoved();
+    this.removeVueOverlay();
+  }
+
+  /**
+   * Nodes 2.0 does not run the `onDrawForeground` label, so render it into the node's own element.
+   */
+  private updateVueOverlay(nodeEl: HTMLElement) {
+    let label = "";
+    if (
+      !this.flags?.collapsed &&
+      (this.properties["on_muted_inputs"] !== "MUTE" ||
+        this.properties["on_bypassed_inputs"] !== "BYPASS" ||
+        this.properties["on_any_active_inputs"] != "ACTIVE")
+    ) {
+      label = `*(MUTE > ${this.properties["on_muted_inputs"]},  `;
+      label += `BYPASS > ${this.properties["on_bypassed_inputs"]},  `;
+      label += `ACTIVE > ${this.properties["on_any_active_inputs"]})`;
+    }
+    if (!this.vueOverlayEl) {
+      this.vueOverlayEl = document.createElement("div");
+      this.vueOverlayEl.style.cssText =
+        "position:absolute;left:15px;right:15px;bottom:0;pointer-events:none;" +
+        "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;";
+      this.vueOverlayEl.style.color = LiteGraph.WIDGET_SECONDARY_TEXT_COLOR;
+      this.vueOverlayEl.style.font = `italic ${LiteGraph.NODE_SUBTEXT_SIZE - 2}px Arial`;
+    }
+    if (this.vueOverlayEl.parentElement !== nodeEl) {
+      nodeEl.append(this.vueOverlayEl);
+    }
+    if (this.vueOverlayEl.textContent !== label) {
+      this.vueOverlayEl.textContent = label;
+    }
   }
 
   override onConstructed() {
