@@ -33,7 +33,9 @@ app.registerExtension({
         if (inputEl) {
           inputEl.readOnly = true;
         }
-        (showValueWidget.options as any).read_only = true;
+        if (showValueWidget?.options) {
+          (showValueWidget.options as any).read_only = true;
+        }
         (this as any).showValueWidget.serializeValue = async (node: TLGraphNode, index: number) => {
           const n =
             rgthree.getNodeFromInitialGraphToPromptSerializedWorkflowBecauseComfyUIBrokeStuff(node);

@@ -102,6 +102,8 @@ export class RgthreeImageComparer extends RgthreeBaseServerNode {
     onMouseDown(event, pos, canvas) {
         var _a;
         (_a = super.onMouseDown) === null || _a === void 0 ? void 0 : _a.call(this, event, pos, canvas);
+        if (event.button != null && event.button !== 0)
+            return false;
         this.setIsPointerDown(true, true);
         return false;
     }
@@ -260,7 +262,8 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget {
         this.redraw();
     }
     draw(ctx, node, width, y, height) {
-        var _a;
+        var _a, _b;
+        var _c;
         this.hitAreas = {};
         if (this.value.images.length > 2) {
             ctx.textAlign = "left";
@@ -299,11 +302,13 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget {
         else {
             this.drawImage(ctx, this.selected[0], y, width, bottom);
             if (node.isPointerOver) {
-                this.drawImage(ctx, this.selected[1], y, width, bottom, this.node.pointerOverPos[0]);
+                this.drawImage(ctx, this.selected[1], y, width, bottom, (_c = (_b = this.node.pointerOverPos) === null || _b === void 0 ? void 0 : _b[0]) !== null && _c !== void 0 ? _c : width / 2);
             }
         }
     }
     onMouseDown(event, pos, node) {
+        if (event.button != null && event.button !== 0)
+            return false;
         this.node.setIsPointerDown(true);
     }
     onMouseUp(event, pos, node) {
@@ -324,8 +329,11 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget {
         if (!((_a = image === null || image === void 0 ? void 0 : image.img) === null || _a === void 0 ? void 0 : _a.naturalWidth) || !((_b = image === null || image === void 0 ? void 0 : image.img) === null || _b === void 0 ? void 0 : _b.naturalHeight)) {
             return;
         }
-        const imageAspect = (image === null || image === void 0 ? void 0 : image.img.naturalWidth) / (image === null || image === void 0 ? void 0 : image.img.naturalHeight);
         let height = bottom - y;
+        if (!(height > 0) || !(nodeWidth > 0)) {
+            return;
+        }
+        const imageAspect = (image === null || image === void 0 ? void 0 : image.img.naturalWidth) / (image === null || image === void 0 ? void 0 : image.img.naturalHeight);
         const widgetAspect = nodeWidth / height;
         let targetWidth, targetHeight;
         let offsetX = 0;
@@ -338,15 +346,21 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget {
             targetWidth = height * imageAspect;
             offsetX = (nodeWidth - targetWidth) / 2;
         }
+        if (!(targetWidth > 0) || !(targetHeight > 0)) {
+            return;
+        }
         const widthMultiplier = (image === null || image === void 0 ? void 0 : image.img.naturalWidth) / targetWidth;
         const sourceX = 0;
         const sourceY = 0;
-        const sourceWidth = cropX != null ? (cropX - offsetX) * widthMultiplier : image === null || image === void 0 ? void 0 : image.img.naturalWidth;
-        const sourceHeight = image === null || image === void 0 ? void 0 : image.img.naturalHeight;
+        const sourceWidth = Math.max(0, Math.min(image.img.naturalWidth, cropX != null ? (cropX - offsetX) * widthMultiplier : image.img.naturalWidth));
+        const sourceHeight = image.img.naturalHeight;
         const destX = (nodeWidth - targetWidth) / 2;
         const destY = y + (height - targetHeight) / 2;
-        const destWidth = cropX != null ? cropX - offsetX : targetWidth;
+        const destWidth = Math.max(0, Math.min(targetWidth, cropX != null ? cropX - offsetX : targetWidth));
         const destHeight = targetHeight;
+        if (!(sourceWidth > 0) || !(destWidth > 0) || !(destHeight > 0)) {
+            return;
+        }
         ctx.save();
         ctx.beginPath();
         let globalCompositeOperation = ctx.globalCompositeOperation;

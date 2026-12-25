@@ -51,7 +51,8 @@ export class BaseAnyInputConnectedNode extends RgthreeBaseVirtualNode {
   }
 
   override clone() {
-    const cloned = super.clone()!;
+    const cloned = super.clone();
+    if (!cloned) return cloned;
     // Copying to clipboard (and also, creating node templates) work by cloning nodes and, for some
     // reason, it manually manipulates the cloned data. So, we want to keep the present input slots
     // so if it's pasted/templatized the data is correct. Otherwise, clear the inputs and so the new
@@ -343,8 +344,7 @@ LGraphNode.prototype.connectByType = function connectByType(
   if (targetNode.inputs) {
     for (const [index, input] of targetNode.inputs.entries()) {
       if (!targetNode.isInputConnected(index) && input.type === "*") {
-        this.connect(slot, targetNode, index);
-        return null;
+        return this.connect(slot, targetNode, index);
       }
     }
   }

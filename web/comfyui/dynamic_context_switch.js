@@ -2,7 +2,7 @@ import { app } from "../../scripts/app.js";
 import { DynamicContextNodeBase } from "./dynamic_context_base.js";
 import { NodeTypesString } from "./constants.js";
 import { SERVICE as CONTEXT_SERVICE, getContextOutputName, } from "./services/context_service.js";
-import { getConnectedInputNodesAndFilterPassThroughs } from "./utils.js";
+import { getConnectedInputNodesAndFilterPassThroughs, getOutputLinks } from "./utils.js";
 import { debounce, moveArrayItem } from "../../rgthree/common/shared_utils.js";
 import { measureText } from "./utils_canvas.js";
 import { SERVICE as CONFIG_SERVICE } from "./services/config_service.js";
@@ -52,15 +52,11 @@ class DynamicContextSwitchNode extends DynamicContextNodeBase {
         let numConnected = 0;
         for (let i = 0; i < this.inputs.length; i++) {
             const childCtxs = getConnectedInputNodesAndFilterPassThroughs(this, this, i);
-            if (childCtxs.length > 1) {
-                throw new Error("How is there more than one input?");
-            }
             const ctx = childCtxs[0];
             if (!ctx)
                 continue;
             numConnected++;
             const slotsData = CONTEXT_SERVICE.getDynamicContextInputsData(ctx);
-            console.log(slotsData);
             for (const slotData of slotsData) {
                 const found = inputs.find((n) => getContextOutputName(slotData.name) === getContextOutputName(n.name));
                 if (found) {
@@ -76,6 +72,10 @@ class DynamicContextSwitchNode extends DynamicContextNodeBase {
                 });
             }
         }
+        const linksByOutput = new Map();
+        this.outputs.forEach((output, index) => {
+            linksByOutput.set(output, getOutputLinks(this, index));
+        });
         this.shadowInputs = inputs;
         let i = 0;
         for (i; i < this.shadowInputs.length; i++) {
@@ -101,6 +101,17 @@ class DynamicContextSwitchNode extends DynamicContextNodeBase {
             }
         }
         this.fixInputsOutputsLinkSlots();
+        if (this.graph) {
+            this.outputs.forEach((output, index) => {
+                const links = linksByOutput.get(output) || [];
+                for (const link of links) {
+                    if (link.origin_slot !== index) {
+                        link.origin_slot = index;
+                    }
+                }
+            });
+        }
+        this.setDirtyCanvas(true, true);
     }
     onDrawForeground(ctx, canvas) {
         var _a;

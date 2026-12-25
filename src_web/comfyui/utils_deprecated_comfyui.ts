@@ -91,7 +91,7 @@ export function setWidgetConfig(
   }
 
   if ("link" in slot) {
-    const node = (slot as any).node as LGraphNode | undefined;
+    const node = ((slot as any).node ?? (slot as any)._node) as LGraphNode | undefined;
     const index = node?.inputs.indexOf(slot as INodeInputSlot) ?? -1;
     const link = node && index > -1 ? getInputLink(node, index) : null;
     if (link) {

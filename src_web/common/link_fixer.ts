@@ -56,36 +56,62 @@ interface LinkData {
 /**
  * Returns a list of links data for the given links type; either from an LGraph or SerializedGraph.
  */
+function toLinkData(link: any): LinkData | null {
+  if (!link) return null;
+  if (Array.isArray(link)) {
+    if (link.length < 5 || link[0] == null) return null;
+    return {
+      id: link[0] as LinkId,
+      origin_id: link[1] as NodeId,
+      origin_slot: link[2] as number,
+      target_id: link[3] as NodeId,
+      target_slot: link[4] as number,
+      type: link[5] as ISlotType,
+    };
+  }
+  if (typeof link === "object" && link.id != null) {
+    return {
+      id: link.id as LinkId,
+      origin_id: link.origin_id as NodeId,
+      origin_slot: Number(link.origin_slot),
+      target_id: link.target_id as NodeId,
+      target_slot: Number(link.target_slot),
+      type: link.type as ISlotType,
+    };
+  }
+  return null;
+}
+
 function getLinksData(
   links: ComfyWorkflowJSON["links"] | LGraph["links"] | {[key: string]: LLink},
 ): LinkData[] {
+  if (!links) return [];
+  const data: LinkData[] = [];
   if (links instanceof Map) {
-    const data: LinkData[] = [];
-    for (const [key, llink] of links.entries()) {
-      if (!llink) continue;
-      data.push(llink);
+    for (const llink of links.values()) {
+      const parsed = toLinkData(llink);
+      if (parsed) data.push(parsed);
     }
     return data;
   }
-  // This is apparently marked deprecated in ComfyUI but who knows if we would get stale data in
-  // here that's not a map (handled above). Go ahead and handle it anyway.
-  if (!Array.isArray(links)) {
-    const data: LinkData[] = [];
-    for (const key in links) {
-      const llink = (links.hasOwnProperty(key) && links[key]) || null;
-      if (!llink) continue;
-      data.push(llink);
+  // Handle both arrays of tuples and arrays of LLink/serialized link objects.
+  if (Array.isArray(links)) {
+    for (const entry of links) {
+      const parsed = toLinkData(entry);
+      if (parsed) data.push(parsed);
     }
     return data;
   }
-  return links.map((link) => ({
-    id: link[0] as LinkId,
-    origin_id: link[1] as NodeId,
-    origin_slot: link[2] as number,
-    target_id: link[3] as NodeId,
-    target_slot: link[4] as number,
-    type: link[5] as ISlotType,
-  }));
+  for (const key in links) {
+    if (!Object.prototype.hasOwnProperty.call(links, key)) continue;
+    const parsed = toLinkData((links as any)[key]);
+    if (parsed) data.push(parsed);
+  }
+  return data;
+}
+
+function linkIdsEqual(a: unknown, b: unknown) {
+  return a != null && b != null && String(a) === String(b);
 }
 
 /** The instruction data for fixing a node's inputs or outputs. */
@@ -148,6 +174,40 @@ export abstract class WorkflowLinkFixer<
   abstract deleteGraphLink(id: LinkId): true | string;
 
   /**
+   * Reads an input slot's link id. On serialized JSON these are plain properties; the live LGraph
+   * subclass overrides this so deprecated linkStore-backed `input.link` getters are never touched.
+   */
+  protected getNodeInputLinkId(node: N, slot: number): LinkId | null {
+    return (node.inputs?.[slot] as any)?.link ?? null;
+  }
+
+  /** See `getNodeInputLinkId`; plain property read for serialized data only. */
+  protected getNodeOutputLinkIds(node: N, slot: number): LinkId[] {
+    return ((node.outputs?.[slot] as any)?.links as LinkId[] | undefined) || [];
+  }
+
+  /** Applies input slot mirror changes on serialized workflow JSON. */
+  protected applyInputLinkPatch(node: N, slot: number, linkIdToUse: LinkId | null) {
+    node.inputs = node.inputs || [];
+    node.inputs[slot] = node.inputs[slot] || ({} as any);
+    (node.inputs[slot] as any).link = linkIdToUse;
+  }
+
+  /** Applies output slot mirror changes on serialized workflow JSON. */
+  protected applyOutputLinkPatch(node: N, slot: number, linkId: LinkId, op: "ADD" | "REMOVE") {
+    if (op === "ADD") {
+      node.outputs = node.outputs || [];
+      node.outputs[slot] = node.outputs[slot] || ({} as any);
+      (node.outputs[slot] as any).links = (node.outputs[slot] as any).links || [];
+      (node.outputs[slot] as any).links.push(linkId);
+    } else {
+      const links = ((node.outputs?.[slot] as any)?.links as LinkId[]) || [];
+      const linkIdIndex = links.findIndex((id) => linkIdsEqual(id, linkId));
+      if (linkIdIndex !== -1) links.splice(linkIdIndex, 1);
+    }
+  }
+
+  /**
    * Checks the current graph data for any bad links.
    */
   check(force: boolean = false): BadLinksData<G> {
@@ -206,6 +266,16 @@ export abstract class WorkflowLinkFixer<
         continue;
       }
 
+      // Out-of-range slot indices cannot be meaningfully patched into node slot mirrors.
+      if (
+        link.target_slot < 0 ||
+        link.target_slot >= (targetNode.inputs?.length ?? 0) ||
+        link.origin_slot < 0 ||
+        link.origin_slot >= (originNode.outputs?.length ?? 0)
+      ) {
+        continue;
+      }
+
       if (targetHasLink() || originHasLink()) {
         if (!originHasLink()) {
           this.log(
@@ -215,9 +285,10 @@ export abstract class WorkflowLinkFixer<
           instructions.push(patchOrigin("ADD"));
         } else if (!targetHasLink()) {
           this.log(
-            `${link.id} is funky... ${targetLog} is NOT correct (is ${
-              targetNode.inputs?.[link.target_slot]?.link
-            }), but ${originLog} contains it`,
+            `${link.id} is funky... ${targetLog} is NOT correct (is ${this.getNodeInputLinkId(
+              targetNode,
+              link.target_slot,
+            )}), but ${originLog} contains it`,
           );
           if (!targetHasAnyLink()) {
             this.log(` > [PATCH] ${targetLog} is not defined, will set to ${link.id}.`);
@@ -269,7 +340,17 @@ export abstract class WorkflowLinkFixer<
       }
     }
 
-    this.instructions = instructions.filter((i) => !!i);
+    // Deduplicate DELETE instructions by link id so each link is only deleted once.
+    const seenDeleteIds = new Set<string>();
+    this.instructions = instructions.filter((i): i is WorkflowLinkFixerInstruction => {
+      if (!i) return false;
+      if (i.op === "DELETE") {
+        const key = String(i.linkId);
+        if (seenDeleteIds.has(key)) return false;
+        seenDeleteIds.add(key);
+      }
+      return true;
+    });
     this.checkedData = {
       hasBadLinks: !!this.instructions.length,
       graph: this.graph,
@@ -293,30 +374,24 @@ export abstract class WorkflowLinkFixer<
     let deletes = 0;
     for (const instruction of this.instructions) {
       if ((instruction as WorkflowLinkFixerNodeInstruction).node) {
-        let {node, slot, linkIdToUse, dir, op} = instruction as WorkflowLinkFixerNodeInstruction;
+        const {node: rawNode, slot, linkIdToUse, dir, op} =
+          instruction as WorkflowLinkFixerNodeInstruction;
+        const node = rawNode as N;
         if (dir == IoDirection.INPUT) {
-          node.inputs = node.inputs || [];
-          const old = node.inputs[slot]?.link;
-          node.inputs[slot] = node.inputs[slot] || ({} as INodeInputSlot);
-          node.inputs[slot].link = linkIdToUse;
+          const old = this.getNodeInputLinkId(node, slot);
+          this.applyInputLinkPatch(node, slot, linkIdToUse);
           this.log(`Node #${node.id}: Set link ${linkIdToUse} to input slot ${slot} (was ${old})`);
         } else if (op === "ADD" && linkIdToUse != null) {
-          node.outputs = node.outputs || [];
-          node.outputs[slot] = node.outputs[slot] || ({} as INodeOutputSlot);
-          node.outputs[slot].links = node.outputs[slot].links || [];
-          node.outputs[slot].links.push(linkIdToUse);
+          this.applyOutputLinkPatch(node, slot, linkIdToUse, "ADD");
           this.log(`Node #${node.id}: Add link ${linkIdToUse} to output slot #${slot}`);
         } else if (op === "REMOVE" && linkIdToUse != null) {
-          // We should never not have this data since the check call would have found it to be
-          // removed, but we can be safe and appease TS compiler at the same time.
-          if (node.outputs?.[slot]?.links?.length === undefined) {
+          if (node.outputs?.[slot] == null) {
             this.log(
               `Node #${node.id}: Couldn't remove link ${linkIdToUse} from output slot #${slot}` +
                 ` because it didn't exist.`,
             );
           } else {
-            let linkIdIndex = node.outputs![slot].links.indexOf(linkIdToUse);
-            node.outputs[slot].links.splice(linkIdIndex, 1);
+            this.applyOutputLinkPatch(node, slot, linkIdToUse, "REMOVE");
             this.log(`Node #${node.id}: Remove link ${linkIdToUse} from output slot #${slot}`);
           }
         } else {
@@ -336,7 +411,7 @@ export abstract class WorkflowLinkFixer<
       }
     }
 
-    const newCheck = this.check(force);
+    const newCheck = this.check(true);
     times = times == null ? 5 : times;
     let newFix = null;
     // If we still have bad links, then recurse (up to five times).
@@ -419,50 +494,33 @@ export abstract class WorkflowLinkFixer<
   /** Checks if a node (or patched data) has a linkId. */
   private nodeHasLinkId(node: N, ioDir: IoDirection, slot: number, linkId: LinkId) {
     const nodeId = node.id;
-    let has = false;
     if (ioDir === IoDirection.INPUT) {
-      let nodeHasIt = node.inputs?.[slot]?.link === linkId;
-      if (this.patchedNodeSlots[nodeId]?.["inputs"]) {
-        let patchedHasIt = this.patchedNodeSlots[nodeId]["inputs"][slot] === linkId;
-        has = patchedHasIt;
-      } else {
-        has = nodeHasIt;
+      if (this.patchedNodeSlots[nodeId]?.["inputs"]?.[slot] !== undefined) {
+        return linkIdsEqual(this.patchedNodeSlots[nodeId]["inputs"][slot], linkId);
       }
-    } else {
-      let nodeHasIt = node.outputs?.[slot]?.links?.includes(linkId);
-      if (this.patchedNodeSlots[nodeId]?.["outputs"]?.[slot]?.["changes"][linkId]) {
-        let patchedHasIt = this.patchedNodeSlots[nodeId]["outputs"][slot].links.includes(linkId);
-        has = !!patchedHasIt;
-      } else {
-        has = !!nodeHasIt;
-      }
+      return linkIdsEqual(this.getNodeInputLinkId(node, slot), linkId);
     }
-    return has;
+    if (this.patchedNodeSlots[nodeId]?.["outputs"]?.[slot]?.["changes"]?.[linkId] !== undefined) {
+      const list = this.patchedNodeSlots[nodeId]["outputs"][slot].links;
+      return list.some((id) => linkIdsEqual(id, linkId));
+    }
+    return this.getNodeOutputLinkIds(node, slot).some((id) => linkIdsEqual(id, linkId));
   }
 
   /** Checks if a node (or patched data) has a linkId. */
   private nodeHasAnyLink(node: N, ioDir: IoDirection, slot: number) {
     // Patched data should be canonical. We can double check if fixing too.
     const nodeId = node.id;
-    let hasAny = false;
     if (ioDir === IoDirection.INPUT) {
-      let nodeHasAny = node.inputs?.[slot]?.link != null;
-      if (this.patchedNodeSlots[nodeId]?.["inputs"]) {
-        let patchedHasAny = this.patchedNodeSlots[nodeId]["inputs"][slot] != null;
-        hasAny = patchedHasAny;
-      } else {
-        hasAny = !!nodeHasAny;
+      if (this.patchedNodeSlots[nodeId]?.["inputs"] && slot in this.patchedNodeSlots[nodeId]["inputs"]!) {
+        return this.patchedNodeSlots[nodeId]["inputs"][slot] != null;
       }
-    } else {
-      let nodeHasAny = node.outputs?.[slot]?.links?.length;
-      if (this.patchedNodeSlots[nodeId]?.["outputs"]?.[slot]?.["changes"]) {
-        let patchedHasAny = this.patchedNodeSlots[nodeId]["outputs"][slot].links?.length;
-        hasAny = !!patchedHasAny;
-      } else {
-        hasAny = !!nodeHasAny;
-      }
+      return this.getNodeInputLinkId(node, slot) != null;
     }
-    return hasAny;
+    if (this.patchedNodeSlots[nodeId]?.["outputs"]?.[slot]?.["changes"] !== undefined) {
+      return !!this.patchedNodeSlots[nodeId]["outputs"][slot].links?.length;
+    }
+    return this.getNodeOutputLinkIds(node, slot).length > 0;
   }
 }
 
@@ -507,22 +565,131 @@ class WorkflowLinkFixerGraph extends WorkflowLinkFixer<LGraph, LGraphNode> {
     super(graph);
   }
 
-  getNodeById(id: NodeId) {
+  override getNodeById(id: NodeId) {
     return this.graph.getNodeById(id) ?? null;
   }
 
-  deleteGraphLink(id: LinkId) {
-    if (this.graph.links instanceof Map) {
-      if (!this.graph.links.has(id)) {
-        return `Link #${id} not found in workflow links.`;
-      }
-      this.graph.links.delete(id);
-      return true;
+  protected override getNodeInputLinkId(node: LGraphNode, slot: number): LinkId | null {
+    if (!this.graph || slot < 0 || slot >= (node.inputs?.length ?? 0)) return null;
+    if (typeof node.getInputLink === "function") {
+      return node.getInputLink(slot)?.id ?? null;
     }
-    if (this.graph.links[id] == null) {
+    return null;
+  }
+
+  protected override getNodeOutputLinkIds(node: LGraphNode, slot: number): LinkId[] {
+    if (!this.graph || slot < 0 || slot >= (node.outputs?.length ?? 0)) return [];
+    const ids: LinkId[] = [];
+    for (const link of getLinksData(this.graph.links)) {
+      if (
+        String(link.origin_id) === String(node.id) &&
+        Number(link.origin_slot) === slot &&
+        this.graph.getLink?.(link.id)
+      ) {
+        ids.push(link.id);
+      }
+    }
+    return ids;
+  }
+
+  /**
+   * On a live LGraph, `input.link` and `output.links` are derived views of linkStore rather than
+   * authoritative state, so "patching" them can never fix anything (and assigning to them either
+   * no-ops or disconnects links). Instead only flag links that are dangling, out of slot bounds,
+   * or duplicated; those are fixed by cleanly disconnecting that specific link.
+   */
+  override check(force: boolean = false): BadLinksData<LGraph> {
+    if (this.checkedData && !force) {
+      return {...this.checkedData};
+    }
+    const instructions: WorkflowLinkFixerInstruction[] = [];
+    const seenIds = new Set<string>();
+    const occupiedInputs = new Set<string>();
+
+    for (const link of getLinksData(this.graph.links)) {
+      const idKey = String(link.id);
+      if (seenIds.has(idKey)) {
+        instructions.push({
+          op: "DELETE",
+          linkId: link.id,
+          reason: `Duplicate link id #${link.id} in graph links`,
+        });
+        continue;
+      }
+      seenIds.add(idKey);
+
+      const originNode = this.getNodeById(link.origin_id);
+      const targetNode = this.getNodeById(link.target_id);
+      const originOk =
+        !!originNode &&
+        Number.isInteger(link.origin_slot) &&
+        link.origin_slot >= 0 &&
+        link.origin_slot < (originNode.outputs?.length ?? 0);
+      const targetOk =
+        !!targetNode &&
+        Number.isInteger(link.target_slot) &&
+        link.target_slot >= 0 &&
+        link.target_slot < (targetNode.inputs?.length ?? 0);
+      if (!originOk || !targetOk) {
+        instructions.push({
+          op: "DELETE",
+          linkId: link.id,
+          reason:
+            `Link #${link.id} references missing node or out-of-range slot ` +
+            `(origin ${link.origin_id}:${link.origin_slot}, target ${link.target_id}:${link.target_slot})`,
+        });
+        continue;
+      }
+
+      const inputKey = `${targetNode!.id}:${link.target_slot}`;
+      if (occupiedInputs.has(inputKey)) {
+        instructions.push({
+          op: "DELETE",
+          linkId: link.id,
+          reason: `Multiple links target input slot ${inputKey}`,
+        });
+        continue;
+      }
+      occupiedInputs.add(inputKey);
+    }
+
+    this.instructions = instructions;
+    this.patchedNodeSlots = {};
+    this.checkedData = {
+      hasBadLinks: !!instructions.length,
+      graph: this.graph,
+      patches: 0,
+      deletes: instructions.length,
+    };
+    return {...this.checkedData};
+  }
+
+  deleteGraphLink(id: LinkId) {
+    const link =
+      (typeof (this.graph as any).getLink === "function"
+        ? (this.graph as any).getLink(id)
+        : null) ??
+      (typeof (this.graph.links as any)?.get === "function"
+        ? (this.graph.links as any).get(id)
+        : (this.graph.links as any)?.[id]);
+    if (!link) {
       return `Link #${id} not found in workflow links.`;
     }
-    delete this.graph.links[id];
-    return true;
+    try {
+      // `LLink.disconnect` unregisters this specific link from linkStore and the graph's link map,
+      // without disconnecting whatever other link currently occupies its input slot.
+      if (typeof (link as any).disconnect === "function") {
+        (link as any).disconnect(this.graph);
+      } else if (typeof (this.graph as any).removeLink === "function") {
+        (this.graph as any).removeLink(id);
+      } else if (typeof (this.graph.links as any)?.delete === "function") {
+        (this.graph.links as any).delete(id);
+      } else {
+        delete (this.graph.links as any)[id];
+      }
+      return true;
+    } catch (err: any) {
+      return `Link #${id} failed to delete: ${err?.message || err}`;
+    }
   }
 }

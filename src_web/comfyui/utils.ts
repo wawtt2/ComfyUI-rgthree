@@ -203,7 +203,23 @@ export function isVueNodesMode() {
 
 /** The currently selected nodes; the canvas' selection also holds groups and reroutes. */
 export function getSelectedNodes(canvas: TLGraphCanvas = app.canvas): TLGraphNode[] {
-  return [...canvas.selectedItems].filter((item): item is TLGraphNode => item instanceof LGraphNode);
+  if (!canvas) return [];
+  const isNode = (item: unknown): item is TLGraphNode =>
+    item instanceof LGraphNode ||
+    (item != null &&
+      typeof item === "object" &&
+      "id" in item &&
+      (item as any).inputs != null &&
+      (item as any).outputs != null);
+  const items = (canvas as any).selectedItems;
+  if (items != null && typeof items[Symbol.iterator] === "function") {
+    return [...items].filter(isNode);
+  }
+  const legacy = (canvas as any).selected_nodes;
+  if (legacy && typeof legacy === "object") {
+    return Object.values(legacy).filter(isNode);
+  }
+  return [];
 }
 
 /**
@@ -211,7 +227,20 @@ export function getSelectedNodes(canvas: TLGraphCanvas = app.canvas): TLGraphNod
  * backed by ComfyUI's link store; this reads the same data without the deprecation warning.
  */
 export function getInputLink(node: TLGraphNode, slot: number): LLink | null {
-  return node.graph ? node.getInputLink(slot) : null;
+  if (!node || slot == null || slot < 0 || slot >= (node.inputs?.length ?? 0)) {
+    return null;
+  }
+  if (!node.graph) {
+    return null;
+  }
+  try {
+    if (typeof node.getInputLink === "function") {
+      return node.getInputLink(slot) ?? null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 /**
@@ -219,13 +248,26 @@ export function getInputLink(node: TLGraphNode, slot: number): LLink | null {
  * ComfyUI's link store; this reads the same data without the deprecation warning.
  */
 export function getOutputLinks(node: TLGraphNode, slot: number): LLink[] {
-  const graph = node.graph;
-  if (!graph) {
+  const graph = node?.graph;
+  if (!graph || slot == null || slot < 0 || slot >= (node.outputs?.length ?? 0)) {
+    return [];
+  }
+  // Fast path: originIndex lookup in linkStore is O(1) and skips scanning links for empty slots.
+  if (typeof node.isOutputConnected === "function" && !node.isOutputConnected(slot)) {
     return [];
   }
   const links: LLink[] = [];
-  for (const link of graph.links.values()) {
-    if (link.origin_id === node.id && link.origin_slot === slot) {
+  const source: Iterable<LLink> =
+    typeof (graph as any).getLinks === "function"
+      ? (graph as any).getLinks()
+      : graph.links?.values?.() ?? [];
+  for (const link of source) {
+    if (
+      link &&
+      link.origin_id != null &&
+      String(link.origin_id) === String(node.id) &&
+      Number(link.origin_slot) === slot
+    ) {
       links.push(link);
     }
   }
@@ -747,7 +789,7 @@ export function followConnectionUntilType(
     return null;
   }
   let type: ConnectionType | null = null;
-  if (slotNum) {
+  if (slotNum != null) {
     if (!slots[slotNum]) {
       return null;
     }
@@ -895,11 +937,31 @@ export function getOriginNodeByLink(linkId?: LinkId | null) {
 /**
  * Gets a link by id across all graphs and subgraphs.
  */
-export function getLinkById(linkId?: LinkId | null) {
+export function getLinkById(linkId?: LinkId | null): LLink | null {
   if (linkId == null) return null;
-  let link: LLink | null = app.graph.links[linkId] ?? null;
-  link = link ?? app.canvas.getCurrentGraph()?.links[linkId] ?? null;
-  return link || findSomethingInAllSubgraphs((subgraph) => subgraph?.links[linkId] ?? null);
+  const rawLinkId: any = linkId;
+  const numericId =
+    typeof rawLinkId === "string" && rawLinkId.trim() !== "" && !Number.isNaN(Number(rawLinkId))
+      ? Number(rawLinkId)
+      : linkId;
+  const fromGraph = (graph: any): LLink | null => {
+    if (!graph) return null;
+    if (typeof graph.getLink === "function") {
+      const found = graph.getLink(linkId) ?? (numericId !== linkId ? graph.getLink(numericId) : null);
+      if (found) return found;
+    }
+    const links = graph.links;
+    if (links && typeof links.get === "function") {
+      return links.get(linkId) ?? (numericId !== linkId ? links.get(numericId) : null) ?? null;
+    }
+    return links?.[linkId] ?? (numericId !== linkId ? links?.[numericId] : null) ?? null;
+  };
+  return (
+    fromGraph(app.graph) ||
+    fromGraph(app.canvas?.getCurrentGraph?.()) ||
+    findSomethingInAllSubgraphs((subgraph) => fromGraph(subgraph)) ||
+    null
+  );
 }
 
 /**
@@ -907,8 +969,8 @@ export function getLinkById(linkId?: LinkId | null) {
  */
 export function getNodeById(id: NodeId) {
   if (id == null) return null;
-  let node = app.graph.getNodeById(id);
-  node = node ?? app.canvas.getCurrentGraph()?.getNodeById(id) ?? null;
+  let node = app.graph?.getNodeById?.(id);
+  node = node ?? app.canvas?.getCurrentGraph?.()?.getNodeById?.(id) ?? null;
   return node || findSomethingInAllSubgraphs((subgraph) => subgraph?.getNodeById(id) ?? null);
 }
 
@@ -980,10 +1042,17 @@ export function findFromNodeForSubgraph(subgraphId: string): SubgraphNode | null
  * Finds something across all the graphs and subgraphs.
  */
 function findSomethingInAllSubgraphs<T>(fn: (subgraph: Subgraph) => T | null): T | null {
-  const rootGraph = app.rootGraph ?? app.graph.rootGraph;
-  const subgraphs = [rootGraph, ...rootGraph.subgraphs?.values()] as Subgraph[];
+  const rootGraph = app.rootGraph ?? app.graph?.rootGraph ?? app.graph;
+  if (!rootGraph) return null;
+  const subgraphs = new Set<any>([rootGraph]);
+  const subMap = rootGraph.subgraphs;
+  if (subMap && typeof subMap.values === "function") {
+    for (const subgraph of subMap.values()) {
+      if (subgraph) subgraphs.add(subgraph);
+    }
+  }
   for (const subgraph of subgraphs) {
-    const thing = fn(subgraph);
+    const thing = fn(subgraph as Subgraph);
     if (thing) return thing;
   }
   return null;
@@ -1041,73 +1110,106 @@ export async function matchLocalSlotsToServer(
   const slots = direction == IoDirection.INPUT ? node.inputs : node.outputs;
 
   // Let's go through the node data names and make sure our current ones match, and update if not.
-  let firstIndex = slots.findIndex((o, i) => i !== serverSlotNames.indexOf(o.name));
-  if (firstIndex > -1) {
-    // Have mismatches. First, let's go through and save all our links by name.
-    const links: {[key: string]: {id: LinkId; link: LLink}[]} = {};
-    slots.map((slot, index) => {
-      // There's a chance we have duplicate names on an upgrade, so we'll collect all links to one
-      // name so we don't ovewrite our list per name.
-      links[slot.name] = links[slot.name] || [];
-      links[slot.name]?.push(...getSlotLinks(node, index, direction));
+  const firstIndex = slots.findIndex((o, i) => i !== serverSlotNames.indexOf(o.name));
+  if (firstIndex === -1) {
+    return;
+  }
+
+  const oldSlots = [...slots];
+  // Match each server name to at most one old slot (consuming duplicates once instead of letting
+  // `indexOf` map several groups onto the same target input slot).
+  const matchedOldSlotByServerIndex: (INodeInputSlot | INodeOutputSlot | undefined)[] = [];
+  const usedOldIndices = new Set<number>();
+  for (const serverSlotName of serverSlotNames) {
+    const matchIndex = oldSlots.findIndex(
+      (s, i) => !usedOldIndices.has(i) && s.name === serverSlotName,
+    );
+    if (matchIndex > -1) {
+      usedOldIndices.add(matchIndex);
+      matchedOldSlotByServerIndex.push(oldSlots[matchIndex]);
+    } else {
+      matchedOldSlotByServerIndex.push(undefined);
+    }
+  }
+
+  if (direction == IoDirection.INPUT) {
+    // Capture each link before any slot removal/reorder so we can pair it with its slot object.
+    const linksByOldSlot = new Map<object, LLink>();
+    oldSlots.forEach((slotObj, index) => {
+      if (!usedOldIndices.has(index)) return;
+      const link = getInputLink(node, index);
+      if (link) linksByOldSlot.set(slotObj as object, link);
     });
 
-    // Now, go through and rearrange outputs by splicing
-    for (const [index, serverSlotName] of serverSlotNames.entries()) {
-      const currentNodeSlot = slots.map((s) => s.name).indexOf(serverSlotName);
-      if (currentNodeSlot > -1) {
-        if (currentNodeSlot != index) {
-          const splicedItem = slots.splice(currentNodeSlot, 1)[0]!;
-          slots.splice(index, 0, splicedItem as any);
-        }
-      } else if (currentNodeSlot === -1) {
-        const splicedItem = {
-          name: serverSlotName,
-          type: serverSlotTypes![index],
-          links: [],
-        };
-        slots.splice(index, 0, splicedItem as any);
+    // Remove slots that are not part of the server's layout via the official removeInput(), which
+    // updates linkStore and removes callbacks cleanly.
+    for (let i = oldSlots.length - 1; i >= 0; i--) {
+      if (!usedOldIndices.has(i)) {
+        const currentIdx = node.inputs.indexOf(oldSlots[i] as any);
+        if (currentIdx > -1) node.removeInput(currentIdx);
       }
     }
 
-    if (slots.length > serverSlotNames.length) {
-      for (let i = slots.length - 1; i > serverSlotNames.length - 1; i--) {
-        if (direction == IoDirection.INPUT) {
-          node.disconnectInput(i);
-          node.removeInput(i);
-        } else {
-          node.disconnectOutput(i);
-          node.removeOutput(i);
-        }
-      }
-    }
-
-    // Now, go through the link data again and make sure the origin_slot is the correct slot.
-    // Now, go through the link data again and make sure the origin_slot is the correct slot.
-    const toRekey: {link: LLink; slot: number}[] = [];
-    for (const [name, slotLinks] of Object.entries(links)) {
-      const currentNodeSlot = slots.map((s) => s.name).indexOf(name);
-      if (currentNodeSlot > -1) {
-        for (const linkData of slotLinks) {
-          toRekey.push({link: linkData.link, slot: currentNodeSlot});
-        }
-      }
-    }
-    if (direction == IoDirection.INPUT) {
-      // An input can only hold one link, and the link store rejects a link landing on an input
-      // another link still occupies, so park them out of the way before moving them into place.
-      toRekey.forEach(({link}, index) => (link.target_slot = -1000 - index));
-    }
-    for (const {link, slot} of toRekey) {
-      if (direction == IoDirection.INPUT) {
-        link.target_slot = slot;
+    const finalSlots: any[] = [];
+    const linksToMove: {link: LLink; slot: number}[] = [];
+    for (let i = 0; i < serverSlotNames.length; i++) {
+      const existing = matchedOldSlotByServerIndex[i];
+      if (existing) {
+        finalSlots.push(existing);
+        const link = linksByOldSlot.get(existing as object);
+        if (link) linksToMove.push({link, slot: i});
       } else {
-        link.origin_slot = slot;
+        finalSlots.push(node.addInput(serverSlotNames[i]!, serverSlotTypes?.[i] as any));
+      }
+    }
+
+    // Park input links at distinct, non-negative-free temporary slots first so the link store
+    // never sees two links competing for the same target slot during a permutation.
+    linksToMove.forEach(({link}, index) => {
+      if (node.graph && link.target_slot !== -1000 - index) {
+        link.target_slot = -1000 - index;
+      }
+    });
+    node.inputs.splice(0, node.inputs.length, ...finalSlots);
+    for (const {link, slot} of linksToMove) {
+      if (node.graph) link.target_slot = slot;
+    }
+  } else {
+    const linksBySlotObj = new Map<object, LLink[]>();
+    oldSlots.forEach((slotObj, index) => {
+      if (!usedOldIndices.has(index)) return;
+      linksBySlotObj.set(slotObj as object, getOutputLinks(node, index));
+    });
+
+    for (let i = oldSlots.length - 1; i >= 0; i--) {
+      if (!usedOldIndices.has(i)) {
+        const currentIdx = node.outputs.indexOf(oldSlots[i] as any);
+        if (currentIdx > -1) node.removeOutput(currentIdx);
+      }
+    }
+
+    const finalSlots: any[] = [];
+    for (let i = 0; i < serverSlotNames.length; i++) {
+      const existing = matchedOldSlotByServerIndex[i] as INodeOutputSlot | undefined;
+      if (existing) {
+        finalSlots.push(existing);
+      } else {
+        finalSlots.push(node.addOutput(serverSlotNames[i]!, serverSlotTypes?.[i] as any));
+      }
+    }
+    node.outputs.splice(0, node.outputs.length, ...finalSlots);
+
+    // Outputs have no uniqueness constraint on `origin_slot` in linkStore, so rekey directly.
+    for (let i = 0; i < finalSlots.length; i++) {
+      const links = linksBySlotObj.get(finalSlots[i] as object) || [];
+      for (const link of links) {
+        if (link.origin_slot !== i) {
+          link.origin_slot = i;
+        }
         // If our next node is a Reroute, then let's get it to update the type.
-        const nextNode = (node.graph ?? app.graph).getNodeById(link.target_id);
-        // (Check nextNode, as sometimes graphs seem to have very stale data and that node id
-        //  doesn't exist).
-        if (nextNode && (nextNode.constructor as any)?.type!.includes("Reroute")) {
+        const nextNode = (node.graph ?? app.graph)?.getNodeById?.(link.target_id);
+        const nextType = (nextNode?.constructor as any)?.type;
+        if (nextNode && typeof nextType === "string" && nextType.includes("Reroute")) {
           (nextNode as any).stabilize && (nextNode as any).stabilize();
         }
       }

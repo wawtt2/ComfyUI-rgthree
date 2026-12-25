@@ -12,17 +12,47 @@ import folder_paths
 NODE_NAME = get_name('SDXL Power Prompt - Positive')
 
 
+def _unwrap_node_output(output):
+  """Extracts the first value from a V3 `io.NodeOutput` or a legacy return tuple."""
+  result = getattr(output, 'result', None)
+  if result is None and isinstance(output, (tuple, list)):
+    result = output
+  if isinstance(result, (tuple, list)):
+    return result[0] if result else None
+  if result is not None:
+    return result
+  return output
+
+
 def encode_sdxl(clip, width, height, crop_w, crop_h, target_width, target_height, text_g, text_l):
   """Encodes with ComfyUI's CLIPTextEncodeSDXL node and returns the conditioning.
 
-  ComfyUI migrated CLIPTextEncodeSDXL to the V3 schema, which only exposes the `execute` class
-  method (returning an `io.NodeOutput`) instead of the old `encode` instance method.
+  Supports both V3 schema (`execute` returning `io.NodeOutput`) and legacy (`encode` returning a
+  tuple) node implementations.
   """
-  if hasattr(CLIPTextEncodeSDXL, 'execute'):
-    return CLIPTextEncodeSDXL.execute(clip, width, height, crop_w, crop_h, target_width,
-                                      target_height, text_g, text_l).result[0]
-  return CLIPTextEncodeSDXL().encode(clip, width, height, crop_w, crop_h, target_width,
-                                     target_height, text_g, text_l)[0]
+  execute = getattr(CLIPTextEncodeSDXL, 'execute', None)
+  if callable(execute):
+    return _unwrap_node_output(execute(clip, width, height, crop_w, crop_h, target_width,
+                                       target_height, text_g, text_l))
+  method = getattr(CLIPTextEncodeSDXL(), 'encode', None)
+  if callable(method):
+    return _unwrap_node_output(method(clip, width, height, crop_w, crop_h, target_width,
+                                      target_height, text_g, text_l))
+  raise AttributeError('CLIPTextEncodeSDXL node exposes neither `execute` nor `encode`.')
+
+
+def encode_text(clip, text):
+  """Fallback CLIPTextEncode supporting V3 `execute` or legacy `encode`."""
+  execute = getattr(CLIPTextEncode, 'execute', None)
+  if callable(execute):
+    try:
+      return _unwrap_node_output(execute(clip=clip, text=text))
+    except TypeError:
+      return _unwrap_node_output(execute(text, clip))
+  method = getattr(CLIPTextEncode(), 'encode', None)
+  if callable(method):
+    return _unwrap_node_output(method(clip, text))
+  raise AttributeError('CLIPTextEncode node exposes neither `execute` nor `encode`.')
 
 
 class RgthreeSDXLPowerPromptPositive:
@@ -172,11 +202,12 @@ class RgthreeSDXLPowerPromptPositive:
         try:
           conditioning = encode_sdxl(opt_clip, opt_clip_width, opt_clip_height, crop_width,
                                      crop_height, target_width, target_height, prompt_g, prompt_l)
-        except Exception:
+        except Exception as e:
           do_regular_clip_text_encode = False
           log_node_info(
             self.NAME,
-            'Exception while attempting to CLIPTextEncodeSDXL, will fall back to standard encoding.'
+            'Exception while attempting to CLIPTextEncodeSDXL, will fall back to standard encoding. '
+            f'({e})'
           )
       else:
         log_node_info(
@@ -185,6 +216,6 @@ class RgthreeSDXLPowerPromptPositive:
           'encoding with prompt_g and prompt_l concatenated.')
 
       if not do_regular_clip_text_encode:
-        conditioning = CLIPTextEncode().encode(
-          opt_clip, f'{prompt_g if prompt_g else ""}\n{prompt_l if prompt_l else ""}')[0]
+        conditioning = encode_text(
+          opt_clip, f'{prompt_g if prompt_g else ""}\n{prompt_l if prompt_l else ""}')
     return conditioning

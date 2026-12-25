@@ -130,7 +130,16 @@ export abstract class RgthreeBaseWidget<V extends IBaseWidget["value"]> implemen
 
   /** Repaints this widget. A no-op on the LiteGraph canvas, which repaints from the node. */
   redraw() {
-    this.triggerDraw?.();
+    if (typeof this.triggerDraw === "function") {
+      this.triggerDraw();
+    } else {
+      // Fallback for canvases/widgets without a per-widget triggerDraw.
+      try {
+        (this as any).node?.graph?.setDirtyCanvas?.(true, true);
+      } catch {
+        // Ignore nodes that are detached or not adopted.
+      }
+    }
   }
 
   private clickWasWithinBounds(pos: Point, bounds: Point | Vector4) {
@@ -153,8 +162,8 @@ export abstract class RgthreeBaseWidget<V extends IBaseWidget["value"]> implemen
     const canvas = app.canvas as TLGraphCanvas;
 
     if (event.type == "pointerdown") {
-      // Only the primary button interacts with a widget.
-      if (event.button !== 0) return false;
+      // Only the primary button interacts with a widget (tolerate synthetic events without button).
+      if (event.button != null && event.button !== 0) return false;
       this.mouseDowned = [...pos] as Point;
       this.isMouseDownedAndOver = true;
       this.downedHitAreasForMove.length = 0;
@@ -182,7 +191,7 @@ export abstract class RgthreeBaseWidget<V extends IBaseWidget["value"]> implemen
     // This only fires when LiteGraph has a node_widget (meaning it's pressed), but we may not be
     // the original widget pressed, so we still need `mouseDowned`.
     if (event.type == "pointerup") {
-      if (!this.mouseDowned) return true;
+      if (!this.mouseDowned) return false;
       this.downedHitAreasForMove.length = 0;
       const wasMouseDownedAndOver = this.isMouseDownedAndOver;
       this.cancelMouseDown();
@@ -496,7 +505,8 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget<string> {
     }
 
     const pos: Point = [nodePos[0], nodePos[1] - this.posY];
-    const rightX = this.drawnWidth - 15;
+    const widgetWidth = this.drawnWidth || this.width || (node.size && node.size[0]) || 0;
+    const rightX = widgetWidth - 15;
     if (pos[0] > rightX || pos[0] < rightX - 16) {
       return false;
     }

@@ -2,7 +2,7 @@ import { BaseContextNode } from "./context.js";
 import { RgthreeBaseServerNode } from "./base_node.js";
 import { moveArrayItem, wait } from "../../rgthree/common/shared_utils.js";
 import { RgthreeInvisibleWidget } from "./utils_widgets.js";
-import { getInputLink, getOutputLinks, IoDirection } from "./utils.js";
+import { getInputLink, getOutputLinks } from "./utils.js";
 import { getContextOutputName, InputMutationOperation, } from "./services/context_service.js";
 import { SERVICE as CONTEXT_SERVICE } from "./services/context_service.js";
 const OWNED_PREFIX = "+";
@@ -37,37 +37,41 @@ export class DynamicContextNodeBase extends BaseContextNode {
         return name.replace(REGEX_OWNED_PREFIX, "");
     }
     handleUpstreamMutation(mutation) {
-        console.log(`[node ${this.id}] handleUpstreamMutation`, mutation);
+        if (!mutation)
+            return;
         if (mutation.operation === InputMutationOperation.ADDED) {
             const slot = mutation.slot;
             if (!slot) {
-                throw new Error("Cannot have an ADDED mutation without a provided slot data.");
+                console.warn(`[rgthree] Skipping ADDED context mutation without slot data on node ${this.id}`);
+                return;
             }
-            this.addContextInput(this.stripOwnedPrefix(slot.name), slot.type, mutation.slotIndex);
+            this.addContextInput(this.stripOwnedPrefix(slot.name || ""), slot.type, mutation.slotIndex);
             return;
         }
         if (mutation.operation === InputMutationOperation.REMOVED) {
-            const slot = mutation.slot;
-            if (!slot) {
-                throw new Error("Cannot have an REMOVED mutation without a provided slot data.");
-            }
+            if (mutation.slotIndex == null || mutation.slotIndex < 0)
+                return;
             this.removeContextInput(mutation.slotIndex);
             return;
         }
         if (mutation.operation === InputMutationOperation.RENAMED) {
             const slot = mutation.slot;
-            if (!slot) {
-                throw new Error("Cannot have an RENAMED mutation without a provided slot data.");
-            }
-            this.renameContextInput(mutation.slotIndex, slot.name);
+            if (!slot || mutation.slotIndex == null)
+                return;
+            this.renameContextInput(mutation.slotIndex, slot.name || "");
             return;
         }
     }
     clone() {
-        const cloned = super.clone();
+        const clonedNode = super.clone();
+        if (!clonedNode)
+            return clonedNode;
+        const cloned = clonedNode;
         cloned.inputs.splice(1);
-        while (cloned.widgets.length > 1) {
-            cloned.removeWidget(cloned.widgets.length - 1);
+        if (cloned.widgets) {
+            while (cloned.widgets.length > 1) {
+                cloned.removeWidget(cloned.widgets[cloned.widgets.length - 1]);
+            }
         }
         cloned.outputs.splice(1);
         return cloned;
@@ -83,79 +87,85 @@ export class DynamicContextNodeBase extends BaseContextNode {
     }
     addContextInput(name, type, slot = -1) {
         const inputs = this.getContextInputsList();
-        const captureLinks = (dir, fromSlot) => {
-            const count = (dir === IoDirection.INPUT ? inputs : this.outputs).length;
-            const captured = [];
-            for (let i = fromSlot; i < count; i++) {
-                const links = dir === IoDirection.INPUT
-                    ? [getInputLink(this, i)].filter((link) => !!link)
-                    : getOutputLinks(this, i);
-                if (links.length) {
-                    captured.push({ slot: i, links });
-                }
+        const prevInputCount = inputs.length;
+        const insertSlot = slot == null || slot < 0 ? prevInputCount : Math.min(slot, prevInputCount);
+        const shiftedInputLinks = [];
+        if (!this.hasShadowInputs && insertSlot < prevInputCount) {
+            for (let i = insertSlot; i < prevInputCount; i++) {
+                const link = getInputLink(this, i);
+                if (link)
+                    shiftedInputLinks.push({ oldSlot: i, links: [link] });
             }
-            return captured.reverse();
-        };
-        const rekeyLinks = (captured, dir) => {
-            for (const { slot: oldSlot, links } of captured) {
-                for (const link of links) {
-                    if (dir === IoDirection.INPUT) {
-                        link.target_slot = oldSlot + 1;
-                    }
-                    else {
-                        link.origin_slot = oldSlot + 1;
-                    }
-                }
+            shiftedInputLinks.sort((a, b) => b.oldSlot - a.oldSlot);
+        }
+        const shouldAddOutput = type !== "*";
+        const prevOutputCount = this.outputs.length;
+        const shiftedOutputLinks = [];
+        if (shouldAddOutput && insertSlot < prevOutputCount) {
+            for (let i = insertSlot; i < prevOutputCount; i++) {
+                const links = getOutputLinks(this, i);
+                if (links.length)
+                    shiftedOutputLinks.push({ oldSlot: i, links });
             }
-        };
-        const shiftedInputLinks = slot > -1 ? captureLinks(IoDirection.INPUT, slot) : [];
+            shiftedOutputLinks.sort((a, b) => b.oldSlot - a.oldSlot);
+        }
         if (this.hasShadowInputs) {
             inputs.push({ name, type, link: null, boundingRect: [0, 0, 0, 0] });
         }
         else {
             this.addInput(name, type);
         }
-        if (slot > -1) {
-            moveArrayItem(inputs, inputs.length - 1, slot);
-            rekeyLinks(shiftedInputLinks, IoDirection.INPUT);
+        moveArrayItem(inputs, prevInputCount, insertSlot);
+        if (this.graph) {
+            for (const { oldSlot, links } of shiftedInputLinks) {
+                for (const link of links) {
+                    link.target_slot = oldSlot + 1;
+                }
+            }
         }
-        else {
-            slot = inputs.length - 1;
-        }
-        if (type !== "*") {
-            const shiftedOutputLinks = slot > -1 ? captureLinks(IoDirection.OUTPUT, slot) : [];
+        if (shouldAddOutput) {
             const output = this.addOutput(getContextOutputName(name), type);
             if (type === "COMBO" || String(type).includes(",") || Array.isArray(type)) {
                 output.widget = true;
             }
-            if (slot > -1) {
-                moveArrayItem(this.outputs, this.outputs.length - 1, slot);
-                rekeyLinks(shiftedOutputLinks, IoDirection.OUTPUT);
+            moveArrayItem(this.outputs, prevOutputCount, insertSlot);
+            if (this.graph) {
+                for (const { oldSlot, links } of shiftedOutputLinks) {
+                    for (const link of links) {
+                        link.origin_slot = oldSlot + 1;
+                    }
+                }
             }
         }
         this.fixInputsOutputsLinkSlots();
         this.inputsMutated({
             operation: InputMutationOperation.ADDED,
             node: this,
-            slotIndex: slot,
-            slot: inputs[slot],
+            slotIndex: insertSlot,
+            slot: inputs[insertSlot],
         });
     }
     removeContextInput(slotIndex) {
+        if (slotIndex == null || slotIndex < 0)
+            return;
         if (this.hasShadowInputs) {
             const inputs = this.getContextInputsList();
-            const input = inputs.splice(slotIndex, 1)[0];
+            if (slotIndex >= inputs.length)
+                return;
+            inputs.splice(slotIndex, 1);
             if (this.outputs[slotIndex]) {
                 this.removeOutput(slotIndex);
             }
         }
-        else {
+        else if (slotIndex < this.inputs.length) {
             this.removeInput(slotIndex);
         }
     }
     renameContextInput(index, newName, forceOwnBool = null) {
         const inputs = this.getContextInputsList();
         const input = inputs[index];
+        if (index < 0 || !input)
+            return;
         const oldName = input.name;
         newName = this.stripOwnedPrefix(newName.trim() || this.getSlotDefaultInputLabel(index));
         if (forceOwnBool === true || (this.isOwnedInput(oldName) && forceOwnBool !== false)) {
@@ -164,7 +174,9 @@ export class DynamicContextNodeBase extends BaseContextNode {
         if (oldName !== newName) {
             input.name = newName;
             input.removable = this.isOwnedInput(newName);
-            this.outputs[index].name = getContextOutputName(inputs[index].name);
+            if (this.outputs[index]) {
+                this.outputs[index].name = getContextOutputName(inputs[index].name);
+            }
             this.inputsMutated({
                 node: this,
                 operation: InputMutationOperation.RENAMED,

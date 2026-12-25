@@ -66,7 +66,9 @@ class CombinerNode extends CollectorNode {
       inputEl.style.fontStyle = "italic";
       inputEl.style.opacity = "0.8";
     }
-    (note.options as any).read_only = true;
+    if (note.options) {
+      (note.options as any).read_only = true;
+    }
 
     this.getExtraMenuOptions = (
       canvas: LGraphCanvas,

@@ -1,5 +1,5 @@
 import {$el, getActionEls} from "rgthree/common/utils_dom.js";
-import {bind, register} from "../utils_templates";
+import {bind, register} from "../utils_templates.js";
 
 const CSS_STYLE_SHEETS = new Map<string, string>();
 const CSS_STYLE_SHEETS_ADDED = new Map<string, HTMLLinkElement>();

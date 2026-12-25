@@ -36,8 +36,17 @@ export class RgthreeBaseWidget {
         return this.value;
     }
     redraw() {
-        var _a;
-        (_a = this.triggerDraw) === null || _a === void 0 ? void 0 : _a.call(this);
+        var _a, _b, _c;
+        if (typeof this.triggerDraw === "function") {
+            this.triggerDraw();
+        }
+        else {
+            try {
+                (_c = (_b = (_a = this.node) === null || _a === void 0 ? void 0 : _a.graph) === null || _b === void 0 ? void 0 : _b.setDirtyCanvas) === null || _c === void 0 ? void 0 : _c.call(_b, true, true);
+            }
+            catch {
+            }
+        }
     }
     clickWasWithinBounds(pos, bounds) {
         let xStart = bounds[0];
@@ -57,7 +66,7 @@ export class RgthreeBaseWidget {
         var _a, _b, _c;
         const canvas = app.canvas;
         if (event.type == "pointerdown") {
-            if (event.button !== 0)
+            if (event.button != null && event.button !== 0)
                 return false;
             this.mouseDowned = [...pos];
             this.isMouseDownedAndOver = true;
@@ -83,7 +92,7 @@ export class RgthreeBaseWidget {
         }
         if (event.type == "pointerup") {
             if (!this.mouseDowned)
-                return true;
+                return false;
             this.downedHitAreasForMove.length = 0;
             const wasMouseDownedAndOver = this.isMouseDownedAndOver;
             this.cancelMouseDown();
@@ -276,7 +285,8 @@ export class RgthreeLabelWidget extends RgthreeBaseWidget {
             return false;
         }
         const pos = [nodePos[0], nodePos[1] - this.posY];
-        const rightX = this.drawnWidth - 15;
+        const widgetWidth = this.drawnWidth || this.width || (node.size && node.size[0]) || 0;
+        const rightX = widgetWidth - 15;
         if (pos[0] > rightX || pos[0] < rightX - 16) {
             return false;
         }

@@ -16,7 +16,7 @@ import {
   SERVICE as CONTEXT_SERVICE,
   getContextOutputName,
 } from "./services/context_service.js";
-import {getConnectedInputNodesAndFilterPassThroughs} from "./utils.js";
+import {getConnectedInputNodesAndFilterPassThroughs, getOutputLinks} from "./utils.js";
 import {debounce, moveArrayItem} from "rgthree/common/shared_utils.js";
 import {measureText} from "./utils_canvas.js";
 import {SERVICE as CONFIG_SERVICE} from "./services/config_service.js";
@@ -119,14 +119,12 @@ class DynamicContextSwitchNode extends DynamicContextNodeBase {
         this,
         i,
       ) as DynamicContextNodeBase[];
-      if (childCtxs.length > 1) {
-        throw new Error("How is there more than one input?");
-      }
+      // A single input slot holds at most one link in linkStore; pass-through chains can yield
+      // multiple nodes. Never throw inside this debounced timer (uncaught timer error).
       const ctx = childCtxs[0];
       if (!ctx) continue;
       numConnected++;
       const slotsData = CONTEXT_SERVICE.getDynamicContextInputsData(ctx);
-      console.log(slotsData);
       for (const slotData of slotsData) {
         const found = inputs.find(
           (n) => getContextOutputName(slotData.name) === getContextOutputName(n.name),
@@ -144,6 +142,13 @@ class DynamicContextSwitchNode extends DynamicContextNodeBase {
         });
       }
     }
+    // Remember which links belonged to each output slot object before reordering/removing so we
+    // can rekey linkStore's origin_slot afterwards.
+    const linksByOutput = new Map<object, LLink[]>();
+    this.outputs.forEach((output, index) => {
+      linksByOutput.set(output as object, getOutputLinks(this, index));
+    });
+
     this.shadowInputs = inputs;
     // First output is always CONTEXT, so "p" is the offset.
     let i = 0;
@@ -171,6 +176,17 @@ class DynamicContextSwitchNode extends DynamicContextNodeBase {
       }
     }
     this.fixInputsOutputsLinkSlots();
+    if (this.graph) {
+      this.outputs.forEach((output, index) => {
+        const links = linksByOutput.get(output as object) || [];
+        for (const link of links) {
+          if (link.origin_slot !== index) {
+            link.origin_slot = index;
+          }
+        }
+      });
+    }
+    this.setDirtyCanvas(true, true);
   }
 
   override onDrawForeground(ctx: CanvasRenderingContext2D, canvas: LGraphCanvas): void {

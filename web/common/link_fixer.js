@@ -3,34 +3,64 @@ var IoDirection;
     IoDirection[IoDirection["INPUT"] = 0] = "INPUT";
     IoDirection[IoDirection["OUTPUT"] = 1] = "OUTPUT";
 })(IoDirection || (IoDirection = {}));
+function toLinkData(link) {
+    if (!link)
+        return null;
+    if (Array.isArray(link)) {
+        if (link.length < 5 || link[0] == null)
+            return null;
+        return {
+            id: link[0],
+            origin_id: link[1],
+            origin_slot: link[2],
+            target_id: link[3],
+            target_slot: link[4],
+            type: link[5],
+        };
+    }
+    if (typeof link === "object" && link.id != null) {
+        return {
+            id: link.id,
+            origin_id: link.origin_id,
+            origin_slot: Number(link.origin_slot),
+            target_id: link.target_id,
+            target_slot: Number(link.target_slot),
+            type: link.type,
+        };
+    }
+    return null;
+}
 function getLinksData(links) {
+    if (!links)
+        return [];
+    const data = [];
     if (links instanceof Map) {
-        const data = [];
-        for (const [key, llink] of links.entries()) {
-            if (!llink)
-                continue;
-            data.push(llink);
+        for (const llink of links.values()) {
+            const parsed = toLinkData(llink);
+            if (parsed)
+                data.push(parsed);
         }
         return data;
     }
-    if (!Array.isArray(links)) {
-        const data = [];
-        for (const key in links) {
-            const llink = (links.hasOwnProperty(key) && links[key]) || null;
-            if (!llink)
-                continue;
-            data.push(llink);
+    if (Array.isArray(links)) {
+        for (const entry of links) {
+            const parsed = toLinkData(entry);
+            if (parsed)
+                data.push(parsed);
         }
         return data;
     }
-    return links.map((link) => ({
-        id: link[0],
-        origin_id: link[1],
-        origin_slot: link[2],
-        target_id: link[3],
-        target_slot: link[4],
-        type: link[5],
-    }));
+    for (const key in links) {
+        if (!Object.prototype.hasOwnProperty.call(links, key))
+            continue;
+        const parsed = toLinkData(links[key]);
+        if (parsed)
+            data.push(parsed);
+    }
+    return data;
+}
+function linkIdsEqual(a, b) {
+    return a != null && b != null && String(a) === String(b);
 }
 export class WorkflowLinkFixer {
     static create(graph) {
@@ -47,8 +77,38 @@ export class WorkflowLinkFixer {
         this.instructions = [];
         this.graph = graph;
     }
+    getNodeInputLinkId(node, slot) {
+        var _a, _b;
+        var _c;
+        return (_c = (_b = (_a = node.inputs) === null || _a === void 0 ? void 0 : _a[slot]) === null || _b === void 0 ? void 0 : _b.link) !== null && _c !== void 0 ? _c : null;
+    }
+    getNodeOutputLinkIds(node, slot) {
+        var _a, _b;
+        return ((_b = (_a = node.outputs) === null || _a === void 0 ? void 0 : _a[slot]) === null || _b === void 0 ? void 0 : _b.links) || [];
+    }
+    applyInputLinkPatch(node, slot, linkIdToUse) {
+        node.inputs = node.inputs || [];
+        node.inputs[slot] = node.inputs[slot] || {};
+        node.inputs[slot].link = linkIdToUse;
+    }
+    applyOutputLinkPatch(node, slot, linkId, op) {
+        var _a, _b;
+        if (op === "ADD") {
+            node.outputs = node.outputs || [];
+            node.outputs[slot] = node.outputs[slot] || {};
+            node.outputs[slot].links = node.outputs[slot].links || [];
+            node.outputs[slot].links.push(linkId);
+        }
+        else {
+            const links = ((_b = (_a = node.outputs) === null || _a === void 0 ? void 0 : _a[slot]) === null || _b === void 0 ? void 0 : _b.links) || [];
+            const linkIdIndex = links.findIndex((id) => linkIdsEqual(id, linkId));
+            if (linkIdIndex !== -1)
+                links.splice(linkIdIndex, 1);
+        }
+    }
     check(force = false) {
         var _a, _b;
+        var _c, _d;
         if (this.checkedData && !force) {
             return { ...this.checkedData };
         }
@@ -90,6 +150,12 @@ export class WorkflowLinkFixer {
                 }
                 continue;
             }
+            if (link.target_slot < 0 ||
+                link.target_slot >= ((_c = (_a = targetNode.inputs) === null || _a === void 0 ? void 0 : _a.length) !== null && _c !== void 0 ? _c : 0) ||
+                link.origin_slot < 0 ||
+                link.origin_slot >= ((_d = (_b = originNode.outputs) === null || _b === void 0 ? void 0 : _b.length) !== null && _d !== void 0 ? _d : 0)) {
+                continue;
+            }
             if (targetHasLink() || originHasLink()) {
                 if (!originHasLink()) {
                     this.log(`${link.id} is funky... ${originLog} does NOT contain it, but ${targetLog} does.`);
@@ -97,7 +163,7 @@ export class WorkflowLinkFixer {
                     instructions.push(patchOrigin("ADD"));
                 }
                 else if (!targetHasLink()) {
-                    this.log(`${link.id} is funky... ${targetLog} is NOT correct (is ${(_b = (_a = targetNode.inputs) === null || _a === void 0 ? void 0 : _a[link.target_slot]) === null || _b === void 0 ? void 0 : _b.link}), but ${originLog} contains it`);
+                    this.log(`${link.id} is funky... ${targetLog} is NOT correct (is ${this.getNodeInputLinkId(targetNode, link.target_slot)}), but ${originLog} contains it`);
                     if (!targetHasAnyLink()) {
                         this.log(` > [PATCH] ${targetLog} is not defined, will set to ${link.id}.`);
                         let instruction = patchTarget("ADD");
@@ -141,7 +207,18 @@ export class WorkflowLinkFixer {
                 continue;
             }
         }
-        this.instructions = instructions.filter((i) => !!i);
+        const seenDeleteIds = new Set();
+        this.instructions = instructions.filter((i) => {
+            if (!i)
+                return false;
+            if (i.op === "DELETE") {
+                const key = String(i.linkId);
+                if (seenDeleteIds.has(key))
+                    return false;
+                seenDeleteIds.add(key);
+            }
+            return true;
+        });
         this.checkedData = {
             hasBadLinks: !!this.instructions.length,
             graph: this.graph,
@@ -152,8 +229,8 @@ export class WorkflowLinkFixer {
         return { ...this.checkedData };
     }
     fix(force = false, times) {
-        var _a, _b, _c, _d;
-        var _e, _f, _g;
+        var _a;
+        var _b, _c, _d;
         if (!this.checkedData || force) {
             this.check(force);
         }
@@ -161,29 +238,24 @@ export class WorkflowLinkFixer {
         let deletes = 0;
         for (const instruction of this.instructions) {
             if (instruction.node) {
-                let { node, slot, linkIdToUse, dir, op } = instruction;
+                const { node: rawNode, slot, linkIdToUse, dir, op } = instruction;
+                const node = rawNode;
                 if (dir == IoDirection.INPUT) {
-                    node.inputs = node.inputs || [];
-                    const old = (_a = node.inputs[slot]) === null || _a === void 0 ? void 0 : _a.link;
-                    node.inputs[slot] = node.inputs[slot] || {};
-                    node.inputs[slot].link = linkIdToUse;
+                    const old = this.getNodeInputLinkId(node, slot);
+                    this.applyInputLinkPatch(node, slot, linkIdToUse);
                     this.log(`Node #${node.id}: Set link ${linkIdToUse} to input slot ${slot} (was ${old})`);
                 }
                 else if (op === "ADD" && linkIdToUse != null) {
-                    node.outputs = node.outputs || [];
-                    node.outputs[slot] = node.outputs[slot] || {};
-                    node.outputs[slot].links = node.outputs[slot].links || [];
-                    node.outputs[slot].links.push(linkIdToUse);
+                    this.applyOutputLinkPatch(node, slot, linkIdToUse, "ADD");
                     this.log(`Node #${node.id}: Add link ${linkIdToUse} to output slot #${slot}`);
                 }
                 else if (op === "REMOVE" && linkIdToUse != null) {
-                    if (((_d = (_c = (_b = node.outputs) === null || _b === void 0 ? void 0 : _b[slot]) === null || _c === void 0 ? void 0 : _c.links) === null || _d === void 0 ? void 0 : _d.length) === undefined) {
+                    if (((_a = node.outputs) === null || _a === void 0 ? void 0 : _a[slot]) == null) {
                         this.log(`Node #${node.id}: Couldn't remove link ${linkIdToUse} from output slot #${slot}` +
                             ` because it didn't exist.`);
                     }
                     else {
-                        let linkIdIndex = node.outputs[slot].links.indexOf(linkIdToUse);
-                        node.outputs[slot].links.splice(linkIdIndex, 1);
+                        this.applyOutputLinkPatch(node, slot, linkIdToUse, "REMOVE");
                         this.log(`Node #${node.id}: Remove link ${linkIdToUse} from output slot #${slot}`);
                     }
                 }
@@ -206,17 +278,17 @@ export class WorkflowLinkFixer {
                 throw new Error("Unhandled Instruction");
             }
         }
-        const newCheck = this.check(force);
+        const newCheck = this.check(true);
         times = times == null ? 5 : times;
         let newFix = null;
         if (newCheck.hasBadLinks && times > 0) {
             newFix = this.fix(true, times - 1);
         }
         return {
-            hasBadLinks: (_e = newFix === null || newFix === void 0 ? void 0 : newFix.hasBadLinks) !== null && _e !== void 0 ? _e : newCheck.hasBadLinks,
+            hasBadLinks: (_b = newFix === null || newFix === void 0 ? void 0 : newFix.hasBadLinks) !== null && _b !== void 0 ? _b : newCheck.hasBadLinks,
             graph: this.graph,
-            patches: patches + ((_f = newFix === null || newFix === void 0 ? void 0 : newFix.patches) !== null && _f !== void 0 ? _f : 0),
-            deletes: deletes + ((_g = newFix === null || newFix === void 0 ? void 0 : newFix.deletes) !== null && _g !== void 0 ? _g : 0),
+            patches: patches + ((_c = newFix === null || newFix === void 0 ? void 0 : newFix.patches) !== null && _c !== void 0 ? _c : 0),
+            deletes: deletes + ((_d = newFix === null || newFix === void 0 ? void 0 : newFix.deletes) !== null && _d !== void 0 ? _d : 0),
         };
     }
     log(...args) {
@@ -267,56 +339,33 @@ export class WorkflowLinkFixer {
         return { node, dir: ioDir, op, slot, linkId, linkIdToUse: linkId };
     }
     nodeHasLinkId(node, ioDir, slot, linkId) {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j;
+        var _a, _b, _c, _d, _e, _f;
         const nodeId = node.id;
-        let has = false;
         if (ioDir === IoDirection.INPUT) {
-            let nodeHasIt = ((_b = (_a = node.inputs) === null || _a === void 0 ? void 0 : _a[slot]) === null || _b === void 0 ? void 0 : _b.link) === linkId;
-            if ((_c = this.patchedNodeSlots[nodeId]) === null || _c === void 0 ? void 0 : _c["inputs"]) {
-                let patchedHasIt = this.patchedNodeSlots[nodeId]["inputs"][slot] === linkId;
-                has = patchedHasIt;
+            if (((_b = (_a = this.patchedNodeSlots[nodeId]) === null || _a === void 0 ? void 0 : _a["inputs"]) === null || _b === void 0 ? void 0 : _b[slot]) !== undefined) {
+                return linkIdsEqual(this.patchedNodeSlots[nodeId]["inputs"][slot], linkId);
             }
-            else {
-                has = nodeHasIt;
-            }
+            return linkIdsEqual(this.getNodeInputLinkId(node, slot), linkId);
         }
-        else {
-            let nodeHasIt = (_f = (_e = (_d = node.outputs) === null || _d === void 0 ? void 0 : _d[slot]) === null || _e === void 0 ? void 0 : _e.links) === null || _f === void 0 ? void 0 : _f.includes(linkId);
-            if ((_j = (_h = (_g = this.patchedNodeSlots[nodeId]) === null || _g === void 0 ? void 0 : _g["outputs"]) === null || _h === void 0 ? void 0 : _h[slot]) === null || _j === void 0 ? void 0 : _j["changes"][linkId]) {
-                let patchedHasIt = this.patchedNodeSlots[nodeId]["outputs"][slot].links.includes(linkId);
-                has = !!patchedHasIt;
-            }
-            else {
-                has = !!nodeHasIt;
-            }
+        if (((_f = (_e = (_d = (_c = this.patchedNodeSlots[nodeId]) === null || _c === void 0 ? void 0 : _c["outputs"]) === null || _d === void 0 ? void 0 : _d[slot]) === null || _e === void 0 ? void 0 : _e["changes"]) === null || _f === void 0 ? void 0 : _f[linkId]) !== undefined) {
+            const list = this.patchedNodeSlots[nodeId]["outputs"][slot].links;
+            return list.some((id) => linkIdsEqual(id, linkId));
         }
-        return has;
+        return this.getNodeOutputLinkIds(node, slot).some((id) => linkIdsEqual(id, linkId));
     }
     nodeHasAnyLink(node, ioDir, slot) {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k;
+        var _a, _b, _c, _d, _e;
         const nodeId = node.id;
-        let hasAny = false;
         if (ioDir === IoDirection.INPUT) {
-            let nodeHasAny = ((_b = (_a = node.inputs) === null || _a === void 0 ? void 0 : _a[slot]) === null || _b === void 0 ? void 0 : _b.link) != null;
-            if ((_c = this.patchedNodeSlots[nodeId]) === null || _c === void 0 ? void 0 : _c["inputs"]) {
-                let patchedHasAny = this.patchedNodeSlots[nodeId]["inputs"][slot] != null;
-                hasAny = patchedHasAny;
+            if (((_a = this.patchedNodeSlots[nodeId]) === null || _a === void 0 ? void 0 : _a["inputs"]) && slot in this.patchedNodeSlots[nodeId]["inputs"]) {
+                return this.patchedNodeSlots[nodeId]["inputs"][slot] != null;
             }
-            else {
-                hasAny = !!nodeHasAny;
-            }
+            return this.getNodeInputLinkId(node, slot) != null;
         }
-        else {
-            let nodeHasAny = (_f = (_e = (_d = node.outputs) === null || _d === void 0 ? void 0 : _d[slot]) === null || _e === void 0 ? void 0 : _e.links) === null || _f === void 0 ? void 0 : _f.length;
-            if ((_j = (_h = (_g = this.patchedNodeSlots[nodeId]) === null || _g === void 0 ? void 0 : _g["outputs"]) === null || _h === void 0 ? void 0 : _h[slot]) === null || _j === void 0 ? void 0 : _j["changes"]) {
-                let patchedHasAny = (_k = this.patchedNodeSlots[nodeId]["outputs"][slot].links) === null || _k === void 0 ? void 0 : _k.length;
-                hasAny = !!patchedHasAny;
-            }
-            else {
-                hasAny = !!nodeHasAny;
-            }
+        if (((_d = (_c = (_b = this.patchedNodeSlots[nodeId]) === null || _b === void 0 ? void 0 : _b["outputs"]) === null || _c === void 0 ? void 0 : _c[slot]) === null || _d === void 0 ? void 0 : _d["changes"]) !== undefined) {
+            return !!((_e = this.patchedNodeSlots[nodeId]["outputs"][slot].links) === null || _e === void 0 ? void 0 : _e.length);
         }
-        return hasAny;
+        return this.getNodeOutputLinkIds(node, slot).length > 0;
     }
 }
 class WorkflowLinkFixerSerialized extends WorkflowLinkFixer {
@@ -349,18 +398,119 @@ class WorkflowLinkFixerGraph extends WorkflowLinkFixer {
         var _a;
         return (_a = this.graph.getNodeById(id)) !== null && _a !== void 0 ? _a : null;
     }
-    deleteGraphLink(id) {
-        if (this.graph.links instanceof Map) {
-            if (!this.graph.links.has(id)) {
-                return `Link #${id} not found in workflow links.`;
-            }
-            this.graph.links.delete(id);
-            return true;
+    getNodeInputLinkId(node, slot) {
+        var _a, _b;
+        var _c, _d;
+        if (!this.graph || slot < 0 || slot >= ((_c = (_a = node.inputs) === null || _a === void 0 ? void 0 : _a.length) !== null && _c !== void 0 ? _c : 0))
+            return null;
+        if (typeof node.getInputLink === "function") {
+            return (_d = (_b = node.getInputLink(slot)) === null || _b === void 0 ? void 0 : _b.id) !== null && _d !== void 0 ? _d : null;
         }
-        if (this.graph.links[id] == null) {
+        return null;
+    }
+    getNodeOutputLinkIds(node, slot) {
+        var _a, _b, _c;
+        var _d;
+        if (!this.graph || slot < 0 || slot >= ((_d = (_a = node.outputs) === null || _a === void 0 ? void 0 : _a.length) !== null && _d !== void 0 ? _d : 0))
+            return [];
+        const ids = [];
+        for (const link of getLinksData(this.graph.links)) {
+            if (String(link.origin_id) === String(node.id) &&
+                Number(link.origin_slot) === slot &&
+                ((_c = (_b = this.graph).getLink) === null || _c === void 0 ? void 0 : _c.call(_b, link.id))) {
+                ids.push(link.id);
+            }
+        }
+        return ids;
+    }
+    check(force = false) {
+        var _a, _b;
+        var _c, _d;
+        if (this.checkedData && !force) {
+            return { ...this.checkedData };
+        }
+        const instructions = [];
+        const seenIds = new Set();
+        const occupiedInputs = new Set();
+        for (const link of getLinksData(this.graph.links)) {
+            const idKey = String(link.id);
+            if (seenIds.has(idKey)) {
+                instructions.push({
+                    op: "DELETE",
+                    linkId: link.id,
+                    reason: `Duplicate link id #${link.id} in graph links`,
+                });
+                continue;
+            }
+            seenIds.add(idKey);
+            const originNode = this.getNodeById(link.origin_id);
+            const targetNode = this.getNodeById(link.target_id);
+            const originOk = !!originNode &&
+                Number.isInteger(link.origin_slot) &&
+                link.origin_slot >= 0 &&
+                link.origin_slot < ((_c = (_a = originNode.outputs) === null || _a === void 0 ? void 0 : _a.length) !== null && _c !== void 0 ? _c : 0);
+            const targetOk = !!targetNode &&
+                Number.isInteger(link.target_slot) &&
+                link.target_slot >= 0 &&
+                link.target_slot < ((_d = (_b = targetNode.inputs) === null || _b === void 0 ? void 0 : _b.length) !== null && _d !== void 0 ? _d : 0);
+            if (!originOk || !targetOk) {
+                instructions.push({
+                    op: "DELETE",
+                    linkId: link.id,
+                    reason: `Link #${link.id} references missing node or out-of-range slot ` +
+                        `(origin ${link.origin_id}:${link.origin_slot}, target ${link.target_id}:${link.target_slot})`,
+                });
+                continue;
+            }
+            const inputKey = `${targetNode.id}:${link.target_slot}`;
+            if (occupiedInputs.has(inputKey)) {
+                instructions.push({
+                    op: "DELETE",
+                    linkId: link.id,
+                    reason: `Multiple links target input slot ${inputKey}`,
+                });
+                continue;
+            }
+            occupiedInputs.add(inputKey);
+        }
+        this.instructions = instructions;
+        this.patchedNodeSlots = {};
+        this.checkedData = {
+            hasBadLinks: !!instructions.length,
+            graph: this.graph,
+            patches: 0,
+            deletes: instructions.length,
+        };
+        return { ...this.checkedData };
+    }
+    deleteGraphLink(id) {
+        var _a, _b, _c;
+        var _d;
+        const link = (_d = (typeof this.graph.getLink === "function"
+            ? this.graph.getLink(id)
+            : null)) !== null && _d !== void 0 ? _d : (typeof ((_a = this.graph.links) === null || _a === void 0 ? void 0 : _a.get) === "function"
+            ? this.graph.links.get(id)
+            : (_b = this.graph.links) === null || _b === void 0 ? void 0 : _b[id]);
+        if (!link) {
             return `Link #${id} not found in workflow links.`;
         }
-        delete this.graph.links[id];
-        return true;
+        try {
+            if (typeof link.disconnect === "function") {
+                link.disconnect(this.graph);
+            }
+            else if (typeof this.graph.removeLink === "function") {
+                this.graph.removeLink(id);
+            }
+            else if (typeof ((_c = this.graph.links) === null || _c === void 0 ? void 0 : _c.delete) === "function") {
+                this.graph.links.delete(id);
+            }
+            else {
+                delete this.graph.links[id];
+            }
+            return true;
+        }
+        catch (err) {
+            return `Link #${id} failed to delete: ${(err === null || err === void 0 ? void 0 : err.message) || err}`;
+        }
     }
 }

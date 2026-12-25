@@ -16,6 +16,8 @@ export class BaseAnyInputConnectedNode extends RgthreeBaseVirtualNode {
     }
     clone() {
         const cloned = super.clone();
+        if (!cloned)
+            return cloned;
         if (!rgthree.canvasCurrentlyCopyingToClipboardWithMultipleNodes) {
             cloned.inputs.splice(1);
             if (cloned.inputs[0]) {
@@ -194,8 +196,7 @@ LGraphNode.prototype.connectByType = function connectByType(slot, targetNode, ta
     if (targetNode.inputs) {
         for (const [index, input] of targetNode.inputs.entries()) {
             if (!targetNode.isInputConnected(index) && input.type === "*") {
-                this.connect(slot, targetNode, index);
-                return null;
+                return this.connect(slot, targetNode, index);
             }
         }
     }

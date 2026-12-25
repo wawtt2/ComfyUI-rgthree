@@ -11,7 +11,7 @@ import {BaseContextNode} from "./context.js";
 import {RgthreeBaseServerNode} from "./base_node.js";
 import {moveArrayItem, wait} from "rgthree/common/shared_utils.js";
 import {RgthreeInvisibleWidget} from "./utils_widgets.js";
-import {getInputLink, getOutputLinks, IoDirection} from "./utils.js";
+import {getInputLink, getOutputLinks} from "./utils.js";
 import {
   getContextOutputName,
   InputMutation,
@@ -64,44 +64,47 @@ export class DynamicContextNodeBase extends BaseContextNode {
   // }
 
   handleUpstreamMutation(mutation: InputMutation) {
-    console.log(`[node ${this.id}] handleUpstreamMutation`, mutation);
+    if (!mutation) return;
     if (mutation.operation === InputMutationOperation.ADDED) {
       const slot = mutation.slot;
       if (!slot) {
-        throw new Error("Cannot have an ADDED mutation without a provided slot data.");
+        // Never throw from a synchronous mutation chain (a throw here bubbles up into LiteGraph's
+        // connect handlers and leaves half-updated downstream nodes behind). Skip with a warning.
+        console.warn(`[rgthree] Skipping ADDED context mutation without slot data on node ${this.id}`);
+        return;
       }
       this.addContextInput(
-        this.stripOwnedPrefix(slot.name),
+        this.stripOwnedPrefix(slot.name || ""),
         slot.type as string,
         mutation.slotIndex,
       );
       return;
     }
     if (mutation.operation === InputMutationOperation.REMOVED) {
-      const slot = mutation.slot;
-      if (!slot) {
-        throw new Error("Cannot have an REMOVED mutation without a provided slot data.");
-      }
+      if (mutation.slotIndex == null || mutation.slotIndex < 0) return;
       this.removeContextInput(mutation.slotIndex);
       return;
     }
     if (mutation.operation === InputMutationOperation.RENAMED) {
       const slot = mutation.slot;
-      if (!slot) {
-        throw new Error("Cannot have an RENAMED mutation without a provided slot data.");
-      }
-      this.renameContextInput(mutation.slotIndex, slot.name);
+      if (!slot || mutation.slotIndex == null) return;
+      this.renameContextInput(mutation.slotIndex, slot.name || "");
       return;
     }
   }
   override clone() {
-    const cloned = super.clone()! as DynamicContextNodeBase;
+    const clonedNode = super.clone();
+    if (!clonedNode) return clonedNode;
+    const cloned = clonedNode as DynamicContextNodeBase;
     // Trim slot arrays directly rather than calling `removeInput()`/`removeOutput()`. The clone
     // shares the original's id, and newer frontends resolve slot links from the graph's link store
     // by node id, so those calls on a graph-attached clone disconnect the ORIGINAL node's links.
     cloned.inputs.splice(1);
-    while (cloned.widgets.length > 1) {
-      cloned.removeWidget(cloned.widgets.length - 1);
+    if (cloned.widgets) {
+      while (cloned.widgets.length > 1) {
+        // Pass the widget object (not a bare index) so LGraphNode.removeWidget can find it.
+        cloned.removeWidget(cloned.widgets[cloned.widgets.length - 1]);
+      }
     }
     cloned.outputs.splice(1);
     return cloned;
@@ -125,82 +128,90 @@ export class DynamicContextNodeBase extends BaseContextNode {
 
   addContextInput(name: string, type: string, slot = -1) {
     const inputs = this.getContextInputsList();
+    const prevInputCount = inputs.length;
+    // Clamp the requested insertion slot so `moveArrayItem` and `inputs[slot]` always line up
+    // (an out-of-range slot previously left `slot` past the end, passing `slot: undefined` to
+    // downstream mutations which then threw).
+    const insertSlot = slot == null || slot < 0 ? prevInputCount : Math.min(slot, prevInputCount);
+
     // ComfyUI's link store keys links by slot index, so the links on the slots that are about to
     // shift have to be captured and re-keyed. They are re-keyed from the highest index down,
     // because the store rejects a link landing on an index another link still occupies.
-    const captureLinks = (dir: IoDirection, fromSlot: number) => {
-      const count = (dir === IoDirection.INPUT ? inputs : this.outputs).length;
-      const captured: {slot: number; links: LLink[]}[] = [];
-      for (let i = fromSlot; i < count; i++) {
-        const links =
-          dir === IoDirection.INPUT
-            ? [getInputLink(this, i)].filter((link) => !!link)
-            : getOutputLinks(this, i);
-        if (links.length) {
-          captured.push({slot: i, links});
-        }
+    const shiftedInputLinks: {oldSlot: number; links: LLink[]}[] = [];
+    if (!this.hasShadowInputs && insertSlot < prevInputCount) {
+      for (let i = insertSlot; i < prevInputCount; i++) {
+        const link = getInputLink(this, i);
+        if (link) shiftedInputLinks.push({oldSlot: i, links: [link]});
       }
-      return captured.reverse();
-    };
-    const rekeyLinks = (captured: {slot: number; links: LLink[]}[], dir: IoDirection) => {
-      for (const {slot: oldSlot, links} of captured) {
-        for (const link of links) {
-          if (dir === IoDirection.INPUT) {
-            link.target_slot = oldSlot + 1;
-          } else {
-            link.origin_slot = oldSlot + 1;
-          }
-        }
-      }
-    };
+      shiftedInputLinks.sort((a, b) => b.oldSlot - a.oldSlot);
+    }
 
-    const shiftedInputLinks = slot > -1 ? captureLinks(IoDirection.INPUT, slot) : [];
+    const shouldAddOutput = type !== "*";
+    const prevOutputCount = this.outputs.length;
+    const shiftedOutputLinks: {oldSlot: number; links: LLink[]}[] = [];
+    if (shouldAddOutput && insertSlot < prevOutputCount) {
+      for (let i = insertSlot; i < prevOutputCount; i++) {
+        const links = getOutputLinks(this, i);
+        if (links.length) shiftedOutputLinks.push({oldSlot: i, links});
+      }
+      shiftedOutputLinks.sort((a, b) => b.oldSlot - a.oldSlot);
+    }
+
     if (this.hasShadowInputs) {
-      inputs.push({name, type, link: null, boundingRect: [0,0,0,0]});
+      inputs.push({name, type, link: null, boundingRect: [0, 0, 0, 0]} as any);
     } else {
       this.addInput(name, type);
     }
-    if (slot > -1) {
-      moveArrayItem(inputs, inputs.length - 1, slot);
-      rekeyLinks(shiftedInputLinks, IoDirection.INPUT);
-    } else {
-      slot = inputs.length - 1;
+    moveArrayItem(inputs, prevInputCount, insertSlot);
+    if (this.graph) {
+      for (const {oldSlot, links} of shiftedInputLinks) {
+        for (const link of links) {
+          link.target_slot = oldSlot + 1;
+        }
+      }
     }
-    if (type !== "*") {
-      const shiftedOutputLinks = slot > -1 ? captureLinks(IoDirection.OUTPUT, slot) : [];
+
+    if (shouldAddOutput) {
       const output = this.addOutput(getContextOutputName(name), type);
       if (type === "COMBO" || String(type).includes(",") || Array.isArray(type)) {
         (output as any).widget = true;
       }
-      if (slot > -1) {
-        moveArrayItem(this.outputs, this.outputs.length - 1, slot);
-        rekeyLinks(shiftedOutputLinks, IoDirection.OUTPUT);
+      moveArrayItem(this.outputs, prevOutputCount, insertSlot);
+      if (this.graph) {
+        for (const {oldSlot, links} of shiftedOutputLinks) {
+          for (const link of links) {
+            link.origin_slot = oldSlot + 1;
+          }
+        }
       }
     }
     this.fixInputsOutputsLinkSlots();
     this.inputsMutated({
       operation: InputMutationOperation.ADDED,
       node: this,
-      slotIndex: slot,
-      slot: inputs[slot]!,
+      slotIndex: insertSlot,
+      slot: inputs[insertSlot]!,
     });
   }
 
   removeContextInput(slotIndex: number) {
+    if (slotIndex == null || slotIndex < 0) return;
     if (this.hasShadowInputs) {
       const inputs = this.getContextInputsList();
-      const input = inputs.splice(slotIndex, 1)[0];
+      if (slotIndex >= inputs.length) return;
+      inputs.splice(slotIndex, 1);
       if (this.outputs[slotIndex]) {
         this.removeOutput(slotIndex);
       }
-    } else {
+    } else if (slotIndex < this.inputs.length) {
       this.removeInput(slotIndex);
     }
   }
 
   renameContextInput(index: number, newName: string, forceOwnBool: boolean | null = null) {
     const inputs = this.getContextInputsList();
-    const input = inputs[index]!;
+    const input = inputs[index];
+    if (index < 0 || !input) return;
     const oldName = input.name;
     newName = this.stripOwnedPrefix(newName.trim() || this.getSlotDefaultInputLabel(index));
     if (forceOwnBool === true || (this.isOwnedInput(oldName) && forceOwnBool !== false)) {
@@ -209,7 +220,9 @@ export class DynamicContextNodeBase extends BaseContextNode {
     if (oldName !== newName) {
       input.name = newName;
       input.removable = this.isOwnedInput(newName);
-      this.outputs[index]!.name = getContextOutputName(inputs[index]!.name);
+      if (this.outputs[index]) {
+        this.outputs[index]!.name = getContextOutputName(inputs[index]!.name);
+      }
       this.inputsMutated({
         node: this,
         operation: InputMutationOperation.RENAMED,

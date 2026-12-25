@@ -164,12 +164,19 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
         return slot;
     }
     getSlotMenuOptions(slot) {
-        var _c, _d;
+        var _c, _d, _e;
+        var _f, _g;
         if ((_d = (_c = slot === null || slot === void 0 ? void 0 : slot.widget) === null || _c === void 0 ? void 0 : _c.name) === null || _d === void 0 ? void 0 : _d.startsWith("lora_")) {
-            new LiteGraph.ContextMenu(this.getLoraWidgetMenuItems(slot.widget), {
-                title: "LORA WIDGET",
-                event: rgthree.lastCanvasMouseEvent,
-            });
+            const menuOptions = { title: "LORA WIDGET" };
+            if (rgthree.lastCanvasMouseEvent) {
+                menuOptions.event = rgthree.lastCanvasMouseEvent;
+            }
+            else {
+                const lastMouse = (_e = app.canvas) === null || _e === void 0 ? void 0 : _e.last_mouse_position;
+                menuOptions.left = (_f = lastMouse === null || lastMouse === void 0 ? void 0 : lastMouse[0]) !== null && _f !== void 0 ? _f : 100;
+                menuOptions.top = (_g = lastMouse === null || lastMouse === void 0 ? void 0 : lastMouse[1]) !== null && _g !== void 0 ? _g : 100;
+            }
+            new LiteGraph.ContextMenu(this.getLoraWidgetMenuItems(slot.widget), menuOptions);
             return undefined;
         }
         return this.defaultGetSlotMenuOptions(slot);
@@ -207,16 +214,30 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
                 content: `⬆️ Move Up`,
                 disabled: !canMoveUp,
                 callback: () => {
-                    moveArrayItem(this.widgets, widget, index - 1);
+                    var _c, _d, _e;
+                    const liveIndex = this.widgets.indexOf(widget);
+                    if (liveIndex <= 0 || !((_d = (_c = this.widgets[liveIndex - 1]) === null || _c === void 0 ? void 0 : _c.name) === null || _d === void 0 ? void 0 : _d.startsWith("lora_")))
+                        return;
+                    const neighbor = this.widgets[liveIndex - 1];
+                    moveArrayItem(this.widgets, widget, liveIndex - 1);
                     widget.redraw();
+                    (_e = neighbor === null || neighbor === void 0 ? void 0 : neighbor.redraw) === null || _e === void 0 ? void 0 : _e.call(neighbor);
+                    this.setDirtyCanvas(true, true);
                 },
             },
             {
                 content: `⬇️ Move Down`,
                 disabled: !canMoveDown,
                 callback: () => {
-                    moveArrayItem(this.widgets, widget, index + 1);
+                    var _c, _d, _e;
+                    const liveIndex = this.widgets.indexOf(widget);
+                    if (liveIndex < 0 || !((_d = (_c = this.widgets[liveIndex + 1]) === null || _c === void 0 ? void 0 : _c.name) === null || _d === void 0 ? void 0 : _d.startsWith("lora_")))
+                        return;
+                    const neighbor = this.widgets[liveIndex + 1];
+                    moveArrayItem(this.widgets, widget, liveIndex + 1);
                     widget.redraw();
+                    (_e = neighbor === null || neighbor === void 0 ? void 0 : neighbor.redraw) === null || _e === void 0 ? void 0 : _e.call(neighbor);
+                    this.setDirtyCanvas(true, true);
                 },
             },
             {

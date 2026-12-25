@@ -76,8 +76,33 @@ def purge_vram(purge_models=True):
     comfy.model_management.soft_empty_cache()
 
 
+def _unwrap_node_output(output):
+  """Extracts the first value from a V3 `io.NodeOutput` or a legacy return tuple."""
+  result = getattr(output, 'result', None)
+  if result is None and isinstance(output, (tuple, list)):
+    result = output
+  if isinstance(result, (tuple, list)):
+    return result[0] if result else None
+  if result is not None:
+    return result
+  return output
+
+
+def _batch_images(image1, image2):
+  """Runs ImageBatch on two images, supporting both V3 (`execute`) and legacy (`batch`)."""
+  execute = getattr(ImageBatch, 'execute', None)
+  if callable(execute):
+    return _unwrap_node_output(execute(image1, image2))
+  method = getattr(ImageBatch(), 'batch', None)
+  if callable(method):
+    return _unwrap_node_output(method(image1, image2))
+  raise AttributeError('ImageBatch node exposes neither `execute` nor `batch`.')
+
+
 def batch(*args):
   """Batches multiple image or latents together."""
+  if not args:
+    raise ValueError('batch() requires at least one image or latent argument.')
 
   def check_is_latent(item) -> bool:
     return isinstance(item, dict) and 'samples' in item
@@ -92,19 +117,23 @@ def batch(*args):
         f'batch() error: Expecting "{"LATENT" if is_latent else "IMAGE"}"'
         f' but got "{"IMAGE" if is_latent else "LATENT"}".'
       )
-    result = batch_latent(result, arg) if is_latent else ImageBatch().batch(result, arg)[0]
+    result = batch_latent(result, arg) if is_latent else _batch_images(result, arg)
   return result
 
 
 def batch_latent(samples1, samples2):
   """Batches two latents using ComfyUI's LatentBatch node and returns the latent.
 
-  ComfyUI migrated LatentBatch to the V3 schema, which only exposes the `execute` class method
-  (returning an `io.NodeOutput`) instead of the old `batch` instance method.
+  Supports both V3 schema (`execute` returning `io.NodeOutput`) and legacy (`batch` returning a
+  tuple) node implementations.
   """
-  if hasattr(LatentBatch, 'execute'):
-    return LatentBatch.execute(samples1, samples2).result[0]
-  return LatentBatch().batch(samples1, samples2)[0]
+  execute = getattr(LatentBatch, 'execute', None)
+  if callable(execute):
+    return _unwrap_node_output(execute(samples1, samples2))
+  method = getattr(LatentBatch(), 'batch', None)
+  if callable(method):
+    return _unwrap_node_output(method(samples1, samples2))
+  raise AttributeError('LatentBatch node exposes neither `execute` nor `batch`.')
 
 
 _BUILTIN_FN_PREFIX = '__rgthreefn.'

@@ -512,27 +512,33 @@ class FastGroupsToggleRowWidget extends RgthreeBaseWidget<{toggled: boolean}> {
 
   override mouse(event: CanvasPointerEvent, pos: Point, node: LGraphNode): boolean {
     if (event.type == "pointerdown") {
-      if (node.properties?.[PROPERTY_SHOW_NAV] !== false && pos[0] >= this.drawnWidth - 15 - 28 - 1) {
-        const canvas = app.canvas as TLGraphCanvas;
-        const lowQuality = (canvas.ds?.scale || 1) <= 0.5;
-        if (!lowQuality) {
-          // Clicked on right half with nav arrow, go to the group, center on group and set
-          // zoom to see it all.
-          canvas.centerOnNode(this.group);
-          const zoomCurrent = canvas.ds?.scale || 1;
-          const zoomX = canvas.canvas.width / this.group._size[0] - 0.02;
-          const zoomY = canvas.canvas.height / this.group._size[1] - 0.02;
-          canvas.setZoom(Math.min(zoomCurrent, zoomX, zoomY), [
-            canvas.canvas.width / 2,
-            canvas.canvas.height / 2,
-          ]);
-          canvas.setDirty(true, true);
-        }
+      if (event.button != null && event.button !== 0) return false;
+      const width = this.drawnWidth || this.width || node.size?.[0] || 0;
+      const canvas = app.canvas as TLGraphCanvas;
+      const lowQuality = (canvas.ds?.scale || 1) <= 0.5;
+      if (
+        node.properties?.[PROPERTY_SHOW_NAV] !== false &&
+        !lowQuality &&
+        pos[0] >= width - 15 - 28 - 1
+      ) {
+        // Clicked on right half with nav arrow, go to the group, center on group and set
+        // zoom to see it all.
+        canvas.centerOnNode(this.group);
+        const zoomCurrent = canvas.ds?.scale || 1;
+        const zoomX = canvas.canvas.width / this.group._size[0] - 0.02;
+        const zoomY = canvas.canvas.height / this.group._size[1] - 0.02;
+        canvas.setZoom(Math.min(zoomCurrent, zoomX, zoomY), [
+          canvas.canvas.width / 2,
+          canvas.canvas.height / 2,
+        ]);
+        canvas.setDirty(true, true);
       } else {
         this.toggle();
       }
+      this.redraw();
+      return true;
     }
-    return true;
+    return super.mouse(event, pos, node) ?? false;
   }
 }
 

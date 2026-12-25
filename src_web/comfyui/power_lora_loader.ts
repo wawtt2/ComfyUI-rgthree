@@ -296,10 +296,16 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
     // define a custom menu to begin with... wtf?). So, we'll return null so the default is not
     // triggered and then we'll just show one ourselves because.. yea.
     if (slot?.widget?.name?.startsWith("lora_")) {
-      new LiteGraph.ContextMenu(this.getLoraWidgetMenuItems(slot.widget as PowerLoraLoaderWidget), {
-        title: "LORA WIDGET",
-        event: rgthree.lastCanvasMouseEvent!,
-      });
+      const menuOptions: any = {title: "LORA WIDGET"};
+      if (rgthree.lastCanvasMouseEvent) {
+        menuOptions.event = rgthree.lastCanvasMouseEvent;
+      } else {
+        // ContextMenu rejects a null/undefined event and logs console.error; give coordinates instead.
+        const lastMouse = (app.canvas as any)?.last_mouse_position;
+        menuOptions.left = lastMouse?.[0] ?? 100;
+        menuOptions.top = lastMouse?.[1] ?? 100;
+      }
+      new LiteGraph.ContextMenu(this.getLoraWidgetMenuItems(slot.widget as PowerLoraLoaderWidget), menuOptions);
 
       // [🤮] ComfyUI doesn't have a possible return type as falsy, even though the impl skips the
       // menu when the return is falsy. Casting as any.
@@ -345,16 +351,26 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
         content: `⬆️ Move Up`,
         disabled: !canMoveUp,
         callback: () => {
-          moveArrayItem(this.widgets, widget, index - 1);
+          const liveIndex = this.widgets.indexOf(widget);
+          if (liveIndex <= 0 || !this.widgets[liveIndex - 1]?.name?.startsWith("lora_")) return;
+          const neighbor: any = this.widgets[liveIndex - 1];
+          moveArrayItem(this.widgets, widget, liveIndex - 1);
           widget.redraw();
+          neighbor?.redraw?.();
+          this.setDirtyCanvas(true, true);
         },
       },
       {
         content: `⬇️ Move Down`,
         disabled: !canMoveDown,
         callback: () => {
-          moveArrayItem(this.widgets, widget, index + 1);
+          const liveIndex = this.widgets.indexOf(widget);
+          if (liveIndex < 0 || !this.widgets[liveIndex + 1]?.name?.startsWith("lora_")) return;
+          const neighbor: any = this.widgets[liveIndex + 1];
+          moveArrayItem(this.widgets, widget, liveIndex + 1);
           widget.redraw();
+          neighbor?.redraw?.();
+          this.setDirtyCanvas(true, true);
         },
       },
       {

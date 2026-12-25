@@ -17,7 +17,9 @@ app.registerExtension({
                 if (inputEl) {
                     inputEl.readOnly = true;
                 }
-                showValueWidget.options.read_only = true;
+                if (showValueWidget === null || showValueWidget === void 0 ? void 0 : showValueWidget.options) {
+                    showValueWidget.options.read_only = true;
+                }
                 this.showValueWidget.serializeValue = async (node, index) => {
                     const n = rgthree.getNodeFromInitialGraphToPromptSerializedWorkflowBecauseComfyUIBrokeStuff(node);
                     if (n) {

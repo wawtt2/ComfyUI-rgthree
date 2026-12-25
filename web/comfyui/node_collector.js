@@ -32,7 +32,9 @@ class CombinerNode extends CollectorNode {
             inputEl.style.fontStyle = "italic";
             inputEl.style.opacity = "0.8";
         }
-        note.options.read_only = true;
+        if (note.options) {
+            note.options.read_only = true;
+        }
         this.getExtraMenuOptions = (canvas, options) => {
             options.splice(options.length - 1, 0, {
                 content: "‼️ Update to Node Collector",

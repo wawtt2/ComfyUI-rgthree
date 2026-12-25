@@ -163,6 +163,7 @@ export class RgthreeImageComparer extends RgthreeBaseServerNode {
 
   override onMouseDown(event: CanvasPointerEvent, pos: Point, canvas: LGraphCanvas): boolean {
     super.onMouseDown?.(event, pos, canvas);
+    if (event.button != null && event.button !== 0) return false;
     this.setIsPointerDown(true, true);
     return false;
   }
@@ -394,12 +395,20 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget<RgthreeImageComparerW
     } else {
       this.drawImage(ctx, this.selected[0], y, width, bottom);
       if (node.isPointerOver) {
-        this.drawImage(ctx, this.selected[1], y, width, bottom, this.node.pointerOverPos[0]);
+        this.drawImage(
+          ctx,
+          this.selected[1],
+          y,
+          width,
+          bottom,
+          this.node.pointerOverPos?.[0] ?? width / 2,
+        );
       }
     }
   }
 
   override onMouseDown(event: CanvasPointerEvent, pos: Point, node: LGraphNode): boolean | void {
+    if (event.button != null && event.button !== 0) return false;
     // Nodes 2.0 presses land here instead of on the node, which is what "Click" mode needs.
     this.node.setIsPointerDown(true);
   }
@@ -434,8 +443,11 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget<RgthreeImageComparerW
     if (!image?.img?.naturalWidth || !image?.img?.naturalHeight) {
       return;
     }
-    const imageAspect = image?.img.naturalWidth / image?.img.naturalHeight;
     let height = bottom - y;
+    if (!(height > 0) || !(nodeWidth > 0)) {
+      return;
+    }
+    const imageAspect = image?.img.naturalWidth / image?.img.naturalHeight;
     const widgetAspect = nodeWidth / height;
     let targetWidth, targetHeight;
     let offsetX = 0;
@@ -447,17 +459,28 @@ class RgthreeImageComparerWidget extends RgthreeBaseWidget<RgthreeImageComparerW
       targetWidth = height * imageAspect;
       offsetX = (nodeWidth - targetWidth) / 2;
     }
+    if (!(targetWidth > 0) || !(targetHeight > 0)) {
+      return;
+    }
     const widthMultiplier = image?.img.naturalWidth / targetWidth;
 
     const sourceX = 0;
     const sourceY = 0;
-    const sourceWidth =
-      cropX != null ? (cropX - offsetX) * widthMultiplier : image?.img.naturalWidth;
-    const sourceHeight = image?.img.naturalHeight;
+    const sourceWidth = Math.max(
+      0,
+      Math.min(
+        image.img.naturalWidth,
+        cropX != null ? (cropX - offsetX) * widthMultiplier : image.img.naturalWidth,
+      ),
+    );
+    const sourceHeight = image.img.naturalHeight;
     const destX = (nodeWidth - targetWidth) / 2;
     const destY = y + (height - targetHeight) / 2;
-    const destWidth = cropX != null ? cropX - offsetX : targetWidth;
+    const destWidth = Math.max(0, Math.min(targetWidth, cropX != null ? cropX - offsetX : targetWidth));
     const destHeight = targetHeight;
+    if (!(sourceWidth > 0) || !(destWidth > 0) || !(destHeight > 0)) {
+      return;
+    }
     ctx.save();
     ctx.beginPath();
     let globalCompositeOperation = ctx.globalCompositeOperation;

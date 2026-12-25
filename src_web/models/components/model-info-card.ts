@@ -1,4 +1,4 @@
-import {RgthreeCustomElement} from "rgthree/common/components/base_custom_element";
+import {RgthreeCustomElement} from "rgthree/common/components/base_custom_element.js";
 import {RgthreeModelInfo} from "typings/rgthree";
 
 export class RgthreeModelInfoCard extends RgthreeCustomElement {

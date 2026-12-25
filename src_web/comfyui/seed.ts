@@ -224,7 +224,9 @@ class RgthreeSeed extends RgthreeBaseServerNode {
       inputEl.style.fontSize = "0.75rem";
       inputEl.style.textAlign = "center";
     }
-    (widget.options as any).read_only = true;
+    if (widget.options) {
+      (widget.options as any).read_only = true;
+    }
     this.computeSize();
   }
 

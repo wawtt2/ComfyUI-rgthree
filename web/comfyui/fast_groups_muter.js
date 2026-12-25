@@ -405,28 +405,34 @@ class FastGroupsToggleRowWidget extends RgthreeBaseWidget {
         return this.value;
     }
     mouse(event, pos, node) {
-        var _a, _b, _c;
+        var _a, _b, _c, _d;
+        var _e;
         if (event.type == "pointerdown") {
-            if (((_a = node.properties) === null || _a === void 0 ? void 0 : _a[PROPERTY_SHOW_NAV]) !== false && pos[0] >= this.drawnWidth - 15 - 28 - 1) {
-                const canvas = app.canvas;
-                const lowQuality = (((_b = canvas.ds) === null || _b === void 0 ? void 0 : _b.scale) || 1) <= 0.5;
-                if (!lowQuality) {
-                    canvas.centerOnNode(this.group);
-                    const zoomCurrent = ((_c = canvas.ds) === null || _c === void 0 ? void 0 : _c.scale) || 1;
-                    const zoomX = canvas.canvas.width / this.group._size[0] - 0.02;
-                    const zoomY = canvas.canvas.height / this.group._size[1] - 0.02;
-                    canvas.setZoom(Math.min(zoomCurrent, zoomX, zoomY), [
-                        canvas.canvas.width / 2,
-                        canvas.canvas.height / 2,
-                    ]);
-                    canvas.setDirty(true, true);
-                }
+            if (event.button != null && event.button !== 0)
+                return false;
+            const width = this.drawnWidth || this.width || ((_a = node.size) === null || _a === void 0 ? void 0 : _a[0]) || 0;
+            const canvas = app.canvas;
+            const lowQuality = (((_b = canvas.ds) === null || _b === void 0 ? void 0 : _b.scale) || 1) <= 0.5;
+            if (((_c = node.properties) === null || _c === void 0 ? void 0 : _c[PROPERTY_SHOW_NAV]) !== false &&
+                !lowQuality &&
+                pos[0] >= width - 15 - 28 - 1) {
+                canvas.centerOnNode(this.group);
+                const zoomCurrent = ((_d = canvas.ds) === null || _d === void 0 ? void 0 : _d.scale) || 1;
+                const zoomX = canvas.canvas.width / this.group._size[0] - 0.02;
+                const zoomY = canvas.canvas.height / this.group._size[1] - 0.02;
+                canvas.setZoom(Math.min(zoomCurrent, zoomX, zoomY), [
+                    canvas.canvas.width / 2,
+                    canvas.canvas.height / 2,
+                ]);
+                canvas.setDirty(true, true);
             }
             else {
                 this.toggle();
             }
+            this.redraw();
+            return true;
         }
-        return true;
+        return (_e = super.mouse(event, pos, node)) !== null && _e !== void 0 ? _e : false;
     }
 }
 app.registerExtension({

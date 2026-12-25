@@ -368,21 +368,14 @@ class Rgthree extends EventTarget {
           }
         });
       }
-      // Handle both cases in case someone hasn't updated. Can probably just assume
-      // `isUpdatedComfyBodyClasses` is true in the near future.
-      const isUpdatedComfyBodyClasses = !!query(".comfyui-body-top");
+      // Handle both cases in case someone hasn't updated. Fall back gracefully if only one of the
+      // body segment containers exists in this frontend build.
+      const topEl = query(".comfyui-body-top");
+      const bottomEl = query(".comfyui-body-bottom");
       const position = CONFIG_SERVICE.getConfigValue("features.progress_bar.position");
       this.progressBarEl.classList.toggle("rgthree-pos-bottom", position === "bottom");
-      // If ComfyUI is updated with the body segments, then use that.
-      if (isUpdatedComfyBodyClasses) {
-        if (position === "bottom") {
-          query(".comfyui-body-bottom")!.appendChild(this.progressBarEl);
-        } else {
-          query(".comfyui-body-top")!.appendChild(this.progressBarEl);
-        }
-      } else {
-        document.body.appendChild(this.progressBarEl);
-      }
+      const preferred = position === "bottom" ? bottomEl || topEl : topEl || bottomEl;
+      (preferred || document.body).appendChild(this.progressBarEl);
       const height = CONFIG_SERVICE.getConfigValue("features.progress_bar.height") || 14;
       this.progressBarEl.style.height = `${height}px`;
       const fontSize = Math.max(10, Number(height) - 10);
@@ -417,10 +410,12 @@ class Rgthree extends EventTarget {
     const processMouseDown = LGraphCanvas.prototype.processMouseDown;
     LGraphCanvas.prototype.processMouseDown = function (e: PointerEvent) {
       rgthree.processingMouseDown = true;
-      const returnVal = processMouseDown.apply(this, [...arguments] as any);
-      rgthree.dispatchCustomEvent("on-process-mouse-down", {originalEvent: e});
-      rgthree.processingMouseDown = false;
-      return returnVal;
+      try {
+        return processMouseDown.apply(this, [...arguments] as any);
+      } finally {
+        rgthree.processingMouseDown = false;
+        rgthree.dispatchCustomEvent("on-process-mouse-down", {originalEvent: e});
+      }
     };
 
     // Overrides LiteGraph's `adjustMouseEvent` to capture the last even coming in and out. Useful
@@ -443,20 +438,37 @@ class Rgthree extends EventTarget {
       items?: Parameters<TLGraphCanvas["copyToClipboard"]>[0],
     ) {
       rgthree.canvasCurrentlyCopyingToClipboard = true;
-      rgthree.canvasCurrentlyCopyingToClipboardWithMultipleNodes =
-        [...(items ?? this.selectedItems)].length > 1;
-      const value = copyToClipboard.apply(this, [...arguments] as any);
-      rgthree.canvasCurrentlyCopyingToClipboard = false;
-      rgthree.canvasCurrentlyCopyingToClipboardWithMultipleNodes = false;
-      return value;
+      try {
+        const source: any = items ?? this.selectedItems ?? (this as any).selected_nodes;
+        let count = 0;
+        if (source != null && typeof source[Symbol.iterator] === "function") {
+          count = [...source].length;
+        } else if (source != null && typeof source === "object") {
+          count = Object.keys(source).length;
+        } else if (source != null) {
+          count = 1;
+        }
+        rgthree.canvasCurrentlyCopyingToClipboardWithMultipleNodes = count > 1;
+      } catch {
+        rgthree.canvasCurrentlyCopyingToClipboardWithMultipleNodes = false;
+      }
+      try {
+        return copyToClipboard.apply(this, [...arguments] as any);
+      } finally {
+        rgthree.canvasCurrentlyCopyingToClipboard = false;
+        rgthree.canvasCurrentlyCopyingToClipboardWithMultipleNodes = false;
+      }
     };
 
     // [🤮] Pasting from clipboard.
     const pasteFromClipboard = LGraphCanvas.prototype.pasteFromClipboard;
     LGraphCanvas.prototype.pasteFromClipboard = function (...args: any[]) {
       rgthree.canvasCurrentlyPastingFromClipboard = true;
-      pasteFromClipboard.apply(this, [...arguments] as any);
-      rgthree.canvasCurrentlyPastingFromClipboard = false;
+      try {
+        return pasteFromClipboard.apply(this, [...arguments] as any);
+      } finally {
+        rgthree.canvasCurrentlyPastingFromClipboard = false;
+      }
     };
 
     // [⭐] Make it so when we add a group, we get to name it immediately.
@@ -543,40 +555,49 @@ class Rgthree extends EventTarget {
     setTimeout(async () => {
       const getCanvasMenuOptions = LGraphCanvas.prototype.getCanvasMenuOptions;
       LGraphCanvas.prototype.getCanvasMenuOptions = function (...args: any[]) {
-        let existingOptions = getCanvasMenuOptions.apply(this, [...args] as any);
+        const raw = getCanvasMenuOptions.apply(this, [...args] as any);
+        const existingOptions: (IContextMenuValue | null)[] = Array.isArray(raw) ? [...raw] : [];
+        if (existingOptions.some((o) => (o as any)?.content === "rgthree-comfy")) {
+          return existingOptions as any;
+        }
 
-        const options: (IContextMenuValue | null)[] = [];
-        options.push(null); // Divider
-        options.push(null); // Divider
-        options.push(null); // Divider
-        options.push({
-          content: `rgthree-comfy`,
-          className: "rgthree-contextmenu-item rgthree-contextmenu-main-item-rgthree-comfy",
-          submenu: {
-            options: that.getRgthreeIContextMenuValues(),
+        const options: (IContextMenuValue | null)[] = [
+          null,
+          {
+            content: `rgthree-comfy`,
+            className: "rgthree-contextmenu-item rgthree-contextmenu-main-item-rgthree-comfy",
+            submenu: {
+              options: that.getRgthreeIContextMenuValues(),
+            },
           },
-        });
-        options.push(null); // Divider
-        options.push(null); // Divider
+          null,
+        ];
 
-        let idx = null;
-        idx = idx || existingOptions.findIndex((o) => o?.content?.startsWith?.("Queue Group")) + 1;
-        idx =
-          idx || existingOptions.findIndex((o) => o?.content?.startsWith?.("Queue Selected")) + 1;
-        idx = idx || existingOptions.findIndex((o) => o?.content?.startsWith?.("Convert to Group"));
-        idx = idx || existingOptions.findIndex((o) => o?.content?.startsWith?.("Arrange ("));
-        idx = idx || existingOptions.findIndex((o) => !o) + 1;
-        idx = idx || 3;
-        // [🤮] existingOptions is typed as IContextMenuValue<string> even though it need not be
-        // a string due to the crazy typing from the original litegraph. oh well.
-        (existingOptions as (IContextMenuValue | null)[]).splice(idx, 0, ...options);
-        for (let i = existingOptions.length; i > 0; i--) {
+        let idx = existingOptions.findIndex((o) => (o as any)?.content?.startsWith?.("Queue Group"));
+        if (idx === -1) {
+          idx = existingOptions.findIndex((o) => (o as any)?.content?.startsWith?.("Queue Selected"));
+        }
+        if (idx === -1) {
+          idx = existingOptions.findIndex((o) => (o as any)?.content?.startsWith?.("Convert to Group"));
+        }
+        if (idx === -1) {
+          idx = existingOptions.findIndex((o) => (o as any)?.content?.startsWith?.("Arrange ("));
+        }
+        if (idx > -1) {
+          idx += 1;
+        } else {
+          const firstNull = existingOptions.findIndex((o) => !o);
+          idx = firstNull > -1 ? firstNull : Math.min(3, existingOptions.length);
+        }
+        existingOptions.splice(idx, 0, ...options);
+        // Collapse adjacent dividers (bounds-safe loop).
+        for (let i = existingOptions.length - 2; i >= 0; i--) {
           if (existingOptions[i] === null && existingOptions[i + 1] === null) {
             existingOptions.splice(i, 1);
           }
         }
 
-        return existingOptions;
+        return existingOptions as any;
       };
     }, 1016);
   }
@@ -615,15 +636,28 @@ class Rgthree extends EventTarget {
             options: IContextMenuOptions,
             event: MouseEvent,
           ) => {
-            const node = LiteGraph.createNode(addRgthree(value as string));
+            const rawType =
+              typeof value === "string" ? value : (value as IContextMenuValue)?.content;
+            if (!rawType) return;
+            const node = LiteGraph.createNode(addRgthree(String(rawType)));
             if (node) {
-              node.pos = [
-                rgthree.lastCanvasMouseEvent!.canvasX,
-                rgthree.lastCanvasMouseEvent!.canvasY,
-              ];
-              canvas.graph!.add(node);
-              canvas.selectNode(node);
-              graph.setDirtyCanvas(true, true);
+              const e = rgthree.lastCanvasMouseEvent;
+              const lastMouse = (canvas as any).last_mouse_position;
+              const posX =
+                e && Number.isFinite(e.canvasX)
+                  ? e.canvasX
+                  : lastMouse?.[0] ?? 0;
+              const posY =
+                e && Number.isFinite(e.canvasY)
+                  ? e.canvasY
+                  : lastMouse?.[1] ?? 0;
+              node.pos = [posX, posY];
+              const targetGraph = canvas.getCurrentGraph?.() || canvas.graph || graph;
+              targetGraph?.add(node);
+              if (typeof canvas.selectNode === "function") {
+                canvas.selectNode(node);
+              }
+              targetGraph?.setDirtyCanvas(true, true);
             }
           },
           extra: {rgthree_doNotNest: true},
@@ -768,10 +802,13 @@ class Rgthree extends EventTarget {
     const graphToPrompt = app.graphToPrompt;
     app.graphToPrompt = async function () {
       rgthree.dispatchCustomEvent("graph-to-prompt");
-      let promise = graphToPrompt.apply(app, [...arguments] as any);
-      await promise;
-      rgthree.dispatchCustomEvent("graph-to-prompt-end");
-      return promise;
+      try {
+        return await graphToPrompt.apply(this, [...arguments] as any);
+      } finally {
+        // Always emit `graph-to-prompt-end` (e.g. random_unmuter restores muted state on it), even
+        // when graphToPrompt rejects or throws.
+        rgthree.dispatchCustomEvent("graph-to-prompt-end");
+      }
     };
 
     // Override the queuePrompt for api to intercept the prompt output and, if queueNodeIds is set,
@@ -779,10 +816,11 @@ class Rgthree extends EventTarget {
     // so only those are evaluated.
     const apiQueuePrompt = api.queuePrompt as Function;
     api.queuePrompt = async function (index: number, prompt: ComfyApiPrompt, ...args: any[]) {
-      if (rgthree.queueNodeIds?.length && prompt.output) {
-        const oldOutput = prompt.output;
-        let newOutput = {};
-        for (const queueNodeId of rgthree.queueNodeIds) {
+      const oldOutput = prompt.output;
+      const overrideOutput = !!(rgthree.queueNodeIds?.length && prompt.output);
+      if (overrideOutput) {
+        const newOutput = {};
+        for (const queueNodeId of rgthree.queueNodeIds!) {
           rgthree.recursiveAddNodes(String(queueNodeId), oldOutput, newOutput);
         }
         prompt.output = newOutput;
@@ -791,9 +829,14 @@ class Rgthree extends EventTarget {
         workflow: prompt.workflow,
         output: prompt.output,
       });
-      const response = apiQueuePrompt.apply(api, [index, prompt, ...args]);
-      rgthree.dispatchCustomEvent("comfy-api-queue-prompt-end");
-      return response;
+      try {
+        return await apiQueuePrompt.apply(api, [index, prompt, ...args]);
+      } finally {
+        if (overrideOutput) {
+          prompt.output = oldOutput;
+        }
+        rgthree.dispatchCustomEvent("comfy-api-queue-prompt-end");
+      }
     };
 
     // Hook into a clean call; allow us to clear and rgthree messages.
@@ -823,82 +866,71 @@ class Rgthree extends EventTarget {
         graphCopy = null;
       }
       setTimeout(() => {
-        const wasLoadingAborted = document
-          .querySelector(".comfy-modal-content")
-          ?.textContent?.includes("Loading aborted due");
-        const fixer = wasLoadingAborted
-          ? WorkflowLinkFixer.create(graphCopy || graph)
-          : WorkflowLinkFixer.create(app.graph);
-        const fixBadLinksResult = fixer.check();
-        if (fixBadLinksResult.hasBadLinks) {
-          const [n, v] = rgthree.logParts(
-            LogLevel.WARN,
-            `The workflow you've loaded has corrupt linking data. Open ${
-              new URL(location.href).origin
-            }/rgthree/link_fixer to try to fix.`,
-          );
-          console[n]?.(...v);
-          if (CONFIG_SERVICE.getConfigValue("features.show_alerts_for_corrupt_workflows")) {
-            rgthree.showMessage({
-              id: "bad-links",
-              type: "warn",
-              message:
-                "The workflow you've loaded has corrupt linking data that may be able to be fixed.",
-              actions: [
-                {
-                  label: "Open fixer",
-                  href: "/rgthree/link_fixer",
-                },
-                {
-                  label: "Fix in place",
-                  href: "/rgthree/link_fixer",
-                  callback: (event) => {
-                    event.stopPropagation();
-                    event.preventDefault();
-                    if (
-                      confirm(
-                        "This will attempt to fix in place. Please make sure to have a saved copy of your workflow.",
-                      )
-                    ) {
-                      try {
-                        const fixBadLinksResult = fixer.fix();
-                        if (!fixBadLinksResult.hasBadLinks) {
-                          rgthree.hideMessage("bad-links");
-                          alert(
-                            "Success! It's possible some valid links may have been affected. Please check and verify your workflow.",
-                          );
-                          wasLoadingAborted &&
-                            app.loadGraphData(fixBadLinksResult.graph as ComfyWorkflowJSON);
-                          if (
-                            CONFIG_SERVICE.getConfigValue("features.monitor_for_corrupt_links") ||
-                            CONFIG_SERVICE.getConfigValue("features.monitor_bad_links")
-                          ) {
-                            rgthree.monitorLinkTimeout = setTimeout(() => {
-                              rgthree.monitorBadLinks();
-                            }, 5000);
-                          }
-                        }
-                      } catch (e) {
-                        console.error(e);
-                        alert("Unsuccessful at fixing corrupt data. :(");
-                        rgthree.hideMessage("bad-links");
-                      }
-                    }
+        try {
+          // Check the serialized copy (plain JSON arrays/objects, no live linkStore mirrors and
+          // no subgraph internal-link false positives) rather than mutating/scanning live slots.
+          const source = graphCopy || graph;
+          if (!source) return;
+          const fixer = WorkflowLinkFixer.create(source);
+          const fixBadLinksResult = fixer.check();
+          if (fixBadLinksResult.hasBadLinks) {
+            const [n, v] = rgthree.logParts(
+              LogLevel.WARN,
+              `The workflow you've loaded has corrupt linking data. Open ${
+                new URL(location.href).origin
+              }/rgthree/link_fixer to try to fix.`,
+            );
+            console[n]?.(...v);
+            if (CONFIG_SERVICE.getConfigValue("features.show_alerts_for_corrupt_workflows")) {
+              rgthree.showMessage({
+                id: "bad-links",
+                type: "warn",
+                message:
+                  "The workflow you've loaded has corrupt linking data that may be able to be fixed.",
+                actions: [
+                  {
+                    label: "Open fixer",
+                    href: "/rgthree/link_fixer",
                   },
-                },
-              ],
-            });
+                  {
+                    label: "Fix in place",
+                    href: "/rgthree/link_fixer",
+                    callback: (event) => {
+                      event.stopPropagation();
+                      event.preventDefault();
+                      if (
+                        confirm(
+                          "This will attempt to fix in place. Please make sure to have a saved copy of your workflow.",
+                        )
+                      ) {
+                        try {
+                          const fixResult = fixer.fix();
+                          if (!fixResult.hasBadLinks) {
+                            rgthree.hideMessage("bad-links");
+                            app.loadGraphData(fixResult.graph as ComfyWorkflowJSON);
+                          }
+                        } catch (e) {
+                          console.error(e);
+                          alert("Unsuccessful at fixing corrupt data. :(");
+                          rgthree.hideMessage("bad-links");
+                        }
+                      }
+                    },
+                  },
+                ],
+              });
+            }
           }
-        } else if (
-          CONFIG_SERVICE.getConfigValue("features.monitor_for_corrupt_links") ||
-          CONFIG_SERVICE.getConfigValue("features.monitor_bad_links")
-        ) {
-          rgthree.monitorLinkTimeout = setTimeout(() => {
-            rgthree.monitorBadLinks();
-          }, 5000);
+          if (CONFIG_SERVICE.getConfigValue("features.monitor_for_corrupt_links")) {
+            rgthree.monitorLinkTimeout = setTimeout(() => {
+              rgthree.monitorBadLinks();
+            }, 5000);
+          }
+        } catch (err) {
+          console.warn("[rgthree] Error while checking workflow links:", err);
         }
       }, 100);
-      return loadGraphData && loadGraphData.apply(app, [...arguments] as any);
+      return loadGraphData && loadGraphData.apply(this, [...arguments] as any);
     };
   }
 
@@ -1039,17 +1071,24 @@ class Rgthree extends EventTarget {
   }
 
   monitorBadLinks() {
-    const badLinksFound = WorkflowLinkFixer.create(app.graph).check();
-    if (badLinksFound.hasBadLinks && !this.monitorBadLinksAlerted) {
-      this.monitorBadLinksAlerted = true;
-      alert(
-        `Problematic links just found in live data. Can you save your workflow and file a bug with ` +
-          `the last few steps you took to trigger this at ` +
-          `https://github.com/rgthree/rgthree-comfy/issues. Thank you!`,
-      );
-    } else if (!badLinksFound.hasBadLinks) {
-      // Clear the alert once fixed so we can alert again.
-      this.monitorBadLinksAlerted = false;
+    try {
+      if (app.graph) {
+        const badLinksFound = WorkflowLinkFixer.create(app.graph).check(true);
+        if (badLinksFound.hasBadLinks && !this.monitorBadLinksAlerted) {
+          this.monitorBadLinksAlerted = true;
+          rgthree.showMessage({
+            id: "live-bad-links",
+            type: "warn",
+            message:
+              "Problematic links were found in the live graph. Consider saving a copy of your workflow.",
+          });
+        } else if (!badLinksFound.hasBadLinks) {
+          // Clear the alert once fixed so we can alert again.
+          this.monitorBadLinksAlerted = false;
+        }
+      }
+    } catch (err) {
+      console.warn("[rgthree] Error while monitoring links:", err);
     }
     this.monitorLinkTimeout = setTimeout(() => {
       this.monitorBadLinks();
