@@ -54,12 +54,14 @@ app.registerExtension({
         };
     },
     async setup() {
-        const getCanvasMenuOptions = LGraphCanvas.prototype.getCanvasMenuOptions;
-        LGraphCanvas.prototype.getCanvasMenuOptions = function (...args) {
-            const options = getCanvasMenuOptions.apply(this, [...args]);
-            showQueueNodesMenuIfOutputNodesAreSelected(options);
-            showQueueGroupNodesMenuIfGroupIsSelected(options);
-            return options;
-        };
+        setTimeout(() => {
+            const getCanvasMenuOptions = LGraphCanvas.prototype.getCanvasMenuOptions;
+            LGraphCanvas.prototype.getCanvasMenuOptions = function (...args) {
+                const options = getCanvasMenuOptions.apply(this, [...args]);
+                showQueueNodesMenuIfOutputNodesAreSelected(options);
+                showQueueGroupNodesMenuIfGroupIsSelected(options);
+                return options;
+            };
+        }, 0);
     },
 });

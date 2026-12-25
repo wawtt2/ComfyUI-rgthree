@@ -268,7 +268,15 @@ class Rgthree extends EventTarget {
     this.initializeComfyUIHooks();
     this.initializeContextMenu();
 
-    this.rgthreeCssPromise = injectCss("extensions/rgthree-comfy/rgthree.css");
+    // Resolve the stylesheet relative to the actually loaded entry script, so the plugin works
+    // regardless of the custom_nodes directory name (upstream hard-coded "rgthree-comfy").
+    const entryScriptSrc = document
+      .querySelector<HTMLScriptElement>('script[src*="/comfyui/rgthree.js"]')
+      ?.getAttribute("src");
+    const cssHref = entryScriptSrc
+      ? new URL("./rgthree.css", new URL(entryScriptSrc, document.baseURI)).href
+      : "extensions/rgthree-comfy/rgthree.css";
+    this.rgthreeCssPromise = injectCss(cssHref);
 
     this.initializeProgressBar();
 
@@ -299,7 +307,6 @@ class Rgthree extends EventTarget {
     // Check for ComfyUI_Swwann. I can't seem to tell from the JS alone, so we'll need the server
     // side to check if ComfyUI_Swwann is in the extensions.
     const response = await rgthreeApi.fetchJson("/incompatible-extensions");
-    console.log(response);
     if (response?.extensions?.includes("ComfyUI_Swwan")) {
       setTimeout(() => {
         rgthreeApi.print("COMFYUI_SWWAN");

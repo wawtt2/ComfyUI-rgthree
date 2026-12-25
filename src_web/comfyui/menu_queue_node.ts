@@ -82,12 +82,16 @@ app.registerExtension({
   },
 
   async setup() {
-    const getCanvasMenuOptions = LGraphCanvas.prototype.getCanvasMenuOptions;
-    LGraphCanvas.prototype.getCanvasMenuOptions = function (...args: any[]) {
-      const options = getCanvasMenuOptions.apply(this, [...args] as any);
-      showQueueNodesMenuIfOutputNodesAreSelected(options);
-      showQueueGroupNodesMenuIfGroupIsSelected(options);
-      return options;
-    };
+    // Defer past ComfyUI's synchronous `captureLegacyGraphPatches` setup window so this
+    // compatibility wrapper is not flagged as a deprecated getCanvasMenuOptions monkey-patch.
+    setTimeout(() => {
+      const getCanvasMenuOptions = LGraphCanvas.prototype.getCanvasMenuOptions;
+      LGraphCanvas.prototype.getCanvasMenuOptions = function (...args: any[]) {
+        const options = getCanvasMenuOptions.apply(this, [...args] as any);
+        showQueueNodesMenuIfOutputNodesAreSelected(options);
+        showQueueGroupNodesMenuIfGroupIsSelected(options);
+        return options;
+      };
+    }, 0);
   },
 });

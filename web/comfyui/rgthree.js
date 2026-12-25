@@ -124,8 +124,8 @@ class LogSession {
 }
 class Rgthree extends EventTarget {
     constructor() {
-        var _a, _b, _c;
-        var _d;
+        var _a, _b, _c, _d;
+        var _e;
         super();
         this.api = api;
         this.settingsDialog = null;
@@ -149,12 +149,17 @@ class Rgthree extends EventTarget {
         this.initialGraphToPromptSerializedWorkflowBecauseComfyUIBrokeStuff = null;
         this.isMac = !!(((_a = navigator.platform) === null || _a === void 0 ? void 0 : _a.toLocaleUpperCase().startsWith("MAC")) ||
             ((_c = (_b = navigator.userAgentData) === null || _b === void 0 ? void 0 : _b.platform) === null || _c === void 0 ? void 0 : _c.toLocaleUpperCase().startsWith("MAC")));
-        const logLevel = (_d = LogLevelKeyToLogLevel[CONFIG_SERVICE.getConfigValue("log_level")]) !== null && _d !== void 0 ? _d : GLOBAL_LOG_LEVEL;
+        const logLevel = (_e = LogLevelKeyToLogLevel[CONFIG_SERVICE.getConfigValue("log_level")]) !== null && _e !== void 0 ? _e : GLOBAL_LOG_LEVEL;
         this.setLogLevel(logLevel);
         this.initializeGraphAndCanvasHooks();
         this.initializeComfyUIHooks();
         this.initializeContextMenu();
-        this.rgthreeCssPromise = injectCss("extensions/rgthree-comfy/rgthree.css");
+        const entryScriptSrc = (_d = document
+            .querySelector('script[src*="/comfyui/rgthree.js"]')) === null || _d === void 0 ? void 0 : _d.getAttribute("src");
+        const cssHref = entryScriptSrc
+            ? new URL("./rgthree.css", new URL(entryScriptSrc, document.baseURI)).href
+            : "extensions/rgthree-comfy/rgthree.css";
+        this.rgthreeCssPromise = injectCss(cssHref);
         this.initializeProgressBar();
         CONFIG_SERVICE.addEventListener("config-change", ((e) => {
             var _a, _b;
@@ -177,7 +182,6 @@ class Rgthree extends EventTarget {
     async checkForStartupMessages() {
         var _a;
         const response = await rgthreeApi.fetchJson("/incompatible-extensions");
-        console.log(response);
         if ((_a = response === null || response === void 0 ? void 0 : response.extensions) === null || _a === void 0 ? void 0 : _a.includes("ComfyUI_Swwan")) {
             setTimeout(() => {
                 rgthreeApi.print("COMFYUI_SWWAN");
