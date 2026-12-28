@@ -42,6 +42,7 @@ class FastActionsButton extends BaseAnyInputConnectedNode {
                     }
                 }
             }
+            this.fitSizeToWidgets();
         }, 100);
     }
     clone() {
@@ -222,6 +223,7 @@ class FastActionsButton extends BaseAnyInputConnectedNode {
             }
             else if (String(widget.value).startsWith("REMOVE ")) {
                 this.removeWidget(widget);
+                this.fitSizeToWidgets();
             }
             widget.rgthree_lastValue = widget.value;
         }, {
@@ -235,6 +237,7 @@ class FastActionsButton extends BaseAnyInputConnectedNode {
         if (slot != null) {
             this.widgets.splice(slot, 0, this.widgets.splice(this.widgets.indexOf(widget), 1)[0]);
         }
+        this.fitSizeToWidgets();
         return widget;
     }
     onSerialize(serialised) {

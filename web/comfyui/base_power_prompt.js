@@ -1,6 +1,7 @@
 import { api } from "../../scripts/api.js";
 import { wait } from "../../rgthree/common/shared_utils.js";
 import { rgthree } from "./rgthree.js";
+import { fitNodeSizeToWidgets } from "./utils.js";
 export class PowerPrompt {
     constructor(node, nodeData) {
         var _a;
@@ -129,6 +130,7 @@ export class PowerPrompt {
             }
         }
         let data = Object.assign({}, ((_b = this.nodeData.input) === null || _b === void 0 ? void 0 : _b.optional) || {}, ((_c = this.nodeData.input) === null || _c === void 0 ? void 0 : _c.hidden) || {});
+        let combosChanged = false;
         for (const [key, value] of Object.entries(data)) {
             if (Array.isArray(value[0])) {
                 let values = value[0];
@@ -139,6 +141,7 @@ export class PowerPrompt {
                     const shouldShow = values.length > 2 || (values.length > 1 && !values[1].match(/^disable\s[a-z]/i));
                     if (shouldShow) {
                         if (!this.combos[key]) {
+                            combosChanged = true;
                             this.combos[key] = this.node.addWidget("combo", key, values[0], (selected) => {
                                 if (selected !== values[0] && !selected.match(/^disable\s[a-z]/i)) {
                                     wait().then(() => {
@@ -178,12 +181,16 @@ export class PowerPrompt {
                     else if (!shouldShow && this.combos[key]) {
                         this.node.removeWidget(this.combos[key]);
                         delete this.combos[key];
+                        combosChanged = true;
                     }
                 }
                 else if (key.startsWith("values")) {
                     this.combosValues[key] = values;
                 }
             }
+        }
+        if (combosChanged) {
+            fitNodeSizeToWidgets(this.node);
         }
     }
     get promptWidget() {

@@ -111,6 +111,7 @@ class DynamicContextSwitchNode extends DynamicContextNodeBase {
                 }
             });
         }
+        this.fitSizeToWidgets();
         this.setDirtyCanvas(true, true);
     }
     onDrawForeground(ctx, canvas) {

@@ -132,8 +132,6 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
       super.configure(info as ISerialisedNode);
     }
 
-    (this as any)._tempWidth = this.size[0];
-    (this as any)._tempHeight = this.size[1];
     for (const widgetValue of info.widgets_values || []) {
       if ((widgetValue as PowerLoraLoaderWidgetValue)?.lora !== undefined) {
         const widget = this.addNewLoraWidget();
@@ -141,8 +139,8 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
       }
     }
     this.addNonLoraWidgets();
-    this.size[0] = (this as any)._tempWidth;
-    this.size[1] = Math.max((this as any)._tempHeight, this.computeSize()[1]);
+    // Fit the height to the number of lora rows (both grow and shrink), keeping the width.
+    this.fitSizeToWidgets();
   }
 
   /**
@@ -152,11 +150,7 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
   override onNodeCreated() {
     super.onNodeCreated?.();
     this.addNonLoraWidgets();
-    const computed = this.computeSize();
-    this.size = this.size || [0, 0];
-    this.size[0] = Math.max(this.size[0], computed[0]);
-    this.size[1] = Math.max(this.size[1], computed[1]);
-    this.setDirtyCanvas(true, true);
+    this.fitSizeToWidgets();
   }
 
   /** Adds a new lora widget in the proper slot. */
@@ -195,10 +189,7 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
               // new RgthreePowerLoraChooserDialog().show();
             } else if (value !== "NONE") {
               this.addNewLoraWidget(value);
-              const computed = this.computeSize();
-              const tempHeight = (this as any)._tempHeight ?? 15;
-              this.size[1] = Math.max(tempHeight, computed[1]);
-              this.setDirtyCanvas(true, true);
+              this.fitSizeToWidgets();
             }
             // }, null, ["⚡️ Power Lora Chooser", ...loras]);
           });
@@ -377,6 +368,7 @@ class RgthreePowerLoraLoader extends RgthreeBaseServerNode {
         content: `🗑️ Remove`,
         callback: () => {
           this.removeWidget(widget);
+          this.fitSizeToWidgets();
         },
       },
     ];

@@ -123,6 +123,19 @@ export function addMenuItemOnExtraMenuOptions(node, config, menuOptions, after =
 export function isVueNodesMode() {
     return !!LiteGraph.vueNodesMode;
 }
+export function fitNodeSizeToWidgets(node) {
+    var _a;
+    if ((_a = node.flags) === null || _a === void 0 ? void 0 : _a.collapsed) {
+        return;
+    }
+    const computed = node.computeSize();
+    const width = Math.max(node.size[0], computed[0]);
+    const height = computed[1];
+    if (Math.abs(node.size[0] - width) > 0.5 || Math.abs(node.size[1] - height) > 0.5) {
+        node.setSize([width, height]);
+        node.setDirtyCanvas(true, true);
+    }
+}
 export function getSelectedNodes(canvas = app.canvas) {
     if (!canvas)
         return [];

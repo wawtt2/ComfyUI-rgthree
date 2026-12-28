@@ -115,6 +115,7 @@ export class DynamicContextNode extends DynamicContextNodeBase {
     } else if (this.isInputSlotForNewInput(slotIndex)) {
       this.handleNewInputConnected(slotIndex);
     }
+    this.fitSizeToWidgets();
   }
 
   isInputSlotForNewInput(slotIndex: number) {
@@ -175,7 +176,7 @@ export class DynamicContextNode extends DynamicContextNodeBase {
           }
         }
       }
-      this.setSize(this.computeSize());
+      this.fitSizeToWidgets();
       this.setDirtyCanvas(true, true);
     }
   }
@@ -205,6 +206,7 @@ export class DynamicContextNode extends DynamicContextNodeBase {
     }
     this.inputsMutated({operation: InputMutationOperation.REMOVED, node: this, slotIndex, slot});
     this.stabilizeNames();
+    this.fitSizeToWidgets();
   }
 
   stabilizeNames() {

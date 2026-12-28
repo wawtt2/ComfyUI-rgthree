@@ -186,6 +186,8 @@ class DynamicContextSwitchNode extends DynamicContextNodeBase {
         }
       });
     }
+    // Outputs were added/removed above; fit the node height to the current number of rows.
+    this.fitSizeToWidgets();
     this.setDirtyCanvas(true, true);
   }
 

@@ -192,6 +192,7 @@ export class DynamicContextNodeBase extends BaseContextNode {
       slotIndex: insertSlot,
       slot: inputs[insertSlot]!,
     });
+    this.fitSizeToWidgets();
   }
 
   removeContextInput(slotIndex: number) {
@@ -206,6 +207,7 @@ export class DynamicContextNodeBase extends BaseContextNode {
     } else if (slotIndex < this.inputs.length) {
       this.removeInput(slotIndex);
     }
+    this.fitSizeToWidgets();
   }
 
   renameContextInput(index: number, newName: string, forceOwnBool: boolean | null = null) {

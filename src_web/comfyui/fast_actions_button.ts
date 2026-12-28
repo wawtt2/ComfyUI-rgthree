@@ -103,6 +103,8 @@ class FastActionsButton extends BaseAnyInputConnectedNode {
           }
         }
       }
+      // We may have added widgets for Comfy Actions; fit the node to its rows.
+      this.fitSizeToWidgets();
     }, 100);
   }
 
@@ -307,6 +309,7 @@ class FastActionsButton extends BaseAnyInputConnectedNode {
           widget.value = String(widget.rgthree_lastValue);
         } else if (String(widget.value).startsWith("REMOVE ")) {
           this.removeWidget(widget);
+          this.fitSizeToWidgets();
         }
         widget.rgthree_lastValue = widget.value;
       },
@@ -324,6 +327,7 @@ class FastActionsButton extends BaseAnyInputConnectedNode {
     if (slot != null) {
       this.widgets.splice(slot, 0, this.widgets.splice(this.widgets.indexOf(widget), 1)[0]!);
     }
+    this.fitSizeToWidgets();
     return widget;
   }
 

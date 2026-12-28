@@ -90,7 +90,12 @@ api.apiURL = function (route: string): string {
  * `nodeCreated` and `beforeRegisterNodeDef` callbacks now that rgthree-comfy is utilizing them
  * because they do not work. Oddly, it's ComfyUI's own extension that is broken.
  */
-const INVOKE_EXTENSIONS_BLOCKLIST = [
+const INVOKE_EXTENSIONS_BLOCKLIST: {
+  name: string;
+  reason: string;
+  /** Returns true when the loaded extension already carries the fix, lifting the block. */
+  isFixed?: (ext: any) => boolean;
+}[] = [
   {
     name: "Comfy.WidgetInputs",
     reason:
@@ -102,6 +107,10 @@ const INVOKE_EXTENSIONS_BLOCKLIST = [
     reason:
       "Overrides value getter before widget getter is prepared. Can be lifted if/when " +
       "https://github.com/jags111/efficiency-nodes-comfyui/pull/203 is pulled.",
+    // PR #203 (merged Jun 2024) falls back to the widget's prototype when looking up the `value`
+    // descriptor. Detect it in the loaded `nodeCreated` source so updated installs stop being
+    // blocked (and stop logging the warning) while old installs keep the safety block.
+    isFixed: (ext) => /Object\.getPrototypeOf|\.constructor\.prototype/.test(String(ext?.nodeCreated ?? "")),
   },
 ];
 
@@ -268,14 +277,13 @@ class Rgthree extends EventTarget {
     this.initializeComfyUIHooks();
     this.initializeContextMenu();
 
-    // Resolve the stylesheet relative to the actually loaded entry script, so the plugin works
-    // regardless of the custom_nodes directory name (upstream hard-coded "rgthree-comfy").
-    const entryScriptSrc = document
-      .querySelector<HTMLScriptElement>('script[src*="/comfyui/rgthree.js"]')
-      ?.getAttribute("src");
-    const cssHref = entryScriptSrc
-      ? new URL("./rgthree.css", new URL(entryScriptSrc, document.baseURI)).href
-      : "extensions/rgthree-comfy/rgthree.css";
+    // Resolve the stylesheet relative to this module's own URL, so the plugin works regardless of
+    // the custom_nodes directory name (upstream hard-coded "rgthree-comfy"). WEB_DIRECTORY is
+    // "./web/comfyui", so ComfyUI serves this module from "/extensions/<folder-name>/rgthree.js"
+    // with "rgthree.css" sitting right next to it. The frontend loads extensions with a dynamic
+    // import() (often without any <script src> tag, and never with a "/comfyui/" path segment), so
+    // import.meta.url is the only reliable way to find where we were actually loaded from.
+    const cssHref = new URL("./rgthree.css", import.meta.url).href;
     this.rgthreeCssPromise = injectCss(cssHref);
 
     this.initializeProgressBar();
@@ -516,8 +524,9 @@ class Rgthree extends EventTarget {
       comfyapp.extensions.map(async (ext) => {
         if (ext?.[method]) {
           try {
-            const blocked = INVOKE_EXTENSIONS_BLOCKLIST.find((block) =>
-              ext.name.toLowerCase().startsWith(block.name.toLowerCase()),
+            const blocked = INVOKE_EXTENSIONS_BLOCKLIST.find(
+              (block) =>
+                ext.name.toLowerCase().startsWith(block.name.toLowerCase()) && !block.isFixed?.(ext),
             );
             if (blocked) {
               const [n, v] = this.logger.logPartsOnceForTime(

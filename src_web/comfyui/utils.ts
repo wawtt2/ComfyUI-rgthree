@@ -201,6 +201,32 @@ export function isVueNodesMode() {
   return !!(LiteGraph as any).vueNodesMode;
 }
 
+/**
+ * Resizes a node's height to fit its current widgets (growing or shrinking as needed) while
+ * preserving its current width.
+ *
+ * LiteGraph only grows a node when a widget is added (`addWidget` calls `expandToFitContent`) and
+ * never shrinks it when widgets are removed, so nodes whose widget list changes at runtime (Fast
+ * Groups Muter/Bypasser, Fast Actions Button, Power Lora Loader, Power Prompt combos, ...) end up
+ * with dead space below their options, or keep growing without ever coming back down.
+ *
+ * Nodes 2.0 uses the node height as a CSS `min-height` and reports the measured content height
+ * back into the layout, so setting the computed height (which is never larger than the content
+ * needs) lets that feedback settle on the exact content height in both renderers.
+ */
+export function fitNodeSizeToWidgets(node: TLGraphNode) {
+  if (node.flags?.collapsed) {
+    return;
+  }
+  const computed = node.computeSize();
+  const width = Math.max(node.size[0], computed[0]);
+  const height = computed[1];
+  if (Math.abs(node.size[0] - width) > 0.5 || Math.abs(node.size[1] - height) > 0.5) {
+    node.setSize([width, height]);
+    node.setDirtyCanvas(true, true);
+  }
+}
+
 /** The currently selected nodes; the canvas' selection also holds groups and reroutes. */
 export function getSelectedNodes(canvas: TLGraphCanvas = app.canvas): TLGraphNode[] {
   if (!canvas) return [];

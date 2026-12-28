@@ -138,6 +138,9 @@ export class BaseAnyInputConnectedNode extends RgthreeBaseVirtualNode {
 
     // Only mark dirty if something's changed.
     if (dirty) {
+      // Inputs and widgets may have been added or removed, so fit the height to the current
+      // number of rows (grow or shrink).
+      this.fitSizeToWidgets();
       this.graph.setDirtyCanvas(true, true);
     }
 

@@ -12,6 +12,7 @@ import type {
 import {api} from "scripts/api.js";
 import {wait} from "rgthree/common/shared_utils.js";
 import {rgthree} from "./rgthree.js";
+import {fitNodeSizeToWidgets} from "./utils.js";
 
 /** Wraps a node instance keeping closure without mucking the finicky types. */
 export class PowerPrompt {
@@ -212,6 +213,7 @@ export class PowerPrompt {
       this.nodeData.input?.hidden || {},
     );
 
+    let combosChanged = false;
     for (const [key, value] of Object.entries(data)) {
       //Object.entries(this.nodeData.input?.hidden || {})) {
       if (Array.isArray(value[0])) {
@@ -226,6 +228,7 @@ export class PowerPrompt {
             values.length > 2 || (values.length > 1 && !values[1]!.match(/^disable\s[a-z]/i));
           if (shouldShow) {
             if (!this.combos[key]) {
+              combosChanged = true;
               this.combos[key] = this.node.addWidget(
                 "combo",
                 key,
@@ -271,11 +274,17 @@ export class PowerPrompt {
           } else if (!shouldShow && this.combos[key]) {
             this.node.removeWidget(this.combos[key]!);
             delete this.combos[key];
+            combosChanged = true;
           }
         } else if (key.startsWith("values")) {
           this.combosValues[key] = values;
         }
       }
+    }
+    // Fit the node to the number of combos currently shown (grow when they appear, shrink when
+    // they go away), since LiteGraph never shrinks a node when widgets are removed.
+    if (combosChanged) {
+      fitNodeSizeToWidgets(this.node);
     }
   }
 

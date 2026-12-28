@@ -62,6 +62,7 @@ const INVOKE_EXTENSIONS_BLOCKLIST = [
         name: "efficiency.widgethider",
         reason: "Overrides value getter before widget getter is prepared. Can be lifted if/when " +
             "https://github.com/jags111/efficiency-nodes-comfyui/pull/203 is pulled.",
+        isFixed: (ext) => { var _a; return /Object\.getPrototypeOf|\.constructor\.prototype/.test(String((_a = ext === null || ext === void 0 ? void 0 : ext.nodeCreated) !== null && _a !== void 0 ? _a : "")); },
     },
 ];
 class Logger {
@@ -124,8 +125,8 @@ class LogSession {
 }
 class Rgthree extends EventTarget {
     constructor() {
-        var _a, _b, _c, _d;
-        var _e;
+        var _a, _b, _c;
+        var _d;
         super();
         this.api = api;
         this.settingsDialog = null;
@@ -149,16 +150,12 @@ class Rgthree extends EventTarget {
         this.initialGraphToPromptSerializedWorkflowBecauseComfyUIBrokeStuff = null;
         this.isMac = !!(((_a = navigator.platform) === null || _a === void 0 ? void 0 : _a.toLocaleUpperCase().startsWith("MAC")) ||
             ((_c = (_b = navigator.userAgentData) === null || _b === void 0 ? void 0 : _b.platform) === null || _c === void 0 ? void 0 : _c.toLocaleUpperCase().startsWith("MAC")));
-        const logLevel = (_e = LogLevelKeyToLogLevel[CONFIG_SERVICE.getConfigValue("log_level")]) !== null && _e !== void 0 ? _e : GLOBAL_LOG_LEVEL;
+        const logLevel = (_d = LogLevelKeyToLogLevel[CONFIG_SERVICE.getConfigValue("log_level")]) !== null && _d !== void 0 ? _d : GLOBAL_LOG_LEVEL;
         this.setLogLevel(logLevel);
         this.initializeGraphAndCanvasHooks();
         this.initializeComfyUIHooks();
         this.initializeContextMenu();
-        const entryScriptSrc = (_d = document
-            .querySelector('script[src*="/comfyui/rgthree.js"]')) === null || _d === void 0 ? void 0 : _d.getAttribute("src");
-        const cssHref = entryScriptSrc
-            ? new URL("./rgthree.css", new URL(entryScriptSrc, document.baseURI)).href
-            : "extensions/rgthree-comfy/rgthree.css";
+        const cssHref = new URL("./rgthree.css", import.meta.url).href;
         this.rgthreeCssPromise = injectCss(cssHref);
         this.initializeProgressBar();
         CONFIG_SERVICE.addEventListener("config-change", ((e) => {
@@ -341,7 +338,7 @@ class Rgthree extends EventTarget {
             var _a, _b;
             if (ext === null || ext === void 0 ? void 0 : ext[method]) {
                 try {
-                    const blocked = INVOKE_EXTENSIONS_BLOCKLIST.find((block) => ext.name.toLowerCase().startsWith(block.name.toLowerCase()));
+                    const blocked = INVOKE_EXTENSIONS_BLOCKLIST.find((block) => { var _a; return ext.name.toLowerCase().startsWith(block.name.toLowerCase()) && !((_a = block.isFixed) === null || _a === void 0 ? void 0 : _a.call(block, ext)); });
                     if (blocked) {
                         const [n, v] = this.logger.logPartsOnceForTime(LogLevel.WARN, 5000, `Blocked extension '${ext.name}' method '${method}' for rgthree-nodes because: ${blocked.reason}`);
                         (_a = console[n]) === null || _a === void 0 ? void 0 : _a.call(console, ...v);

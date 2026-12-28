@@ -15,7 +15,7 @@ import {app} from "scripts/app.js";
 import {ComfyWidgets} from "scripts/widgets.js";
 import {SERVICE as KEY_EVENT_SERVICE} from "./services/key_events_services.js";
 import {LogLevel, rgthree} from "./rgthree.js";
-import {addHelpMenuItem, isVueNodesMode} from "./utils.js";
+import {addHelpMenuItem, fitNodeSizeToWidgets, isVueNodesMode} from "./utils.js";
 import {RgthreeHelpDialog} from "rgthree/common/dialog.js";
 import {
   importIndividualNodesInnerOnDragDrop,
@@ -250,6 +250,15 @@ export abstract class RgthreeBaseNode extends LGraphNode {
    */
   async handleAction(action: string) {
     action; // No-op. Should be overridden but OK if not.
+  }
+
+  /**
+   * Resizes this node to fit its current widgets (growing or shrinking as needed), keeping the
+   * current width. Call after adding/removing widgets dynamically so the node always follows the
+   * number of options it currently shows. See `fitNodeSizeToWidgets`.
+   */
+  fitSizeToWidgets() {
+    fitNodeSizeToWidgets(this);
   }
 
   /**

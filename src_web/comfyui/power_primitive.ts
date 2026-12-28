@@ -200,6 +200,10 @@ class RgthreePowerPrimitive extends RgthreeBaseServerNode {
     const outputLabel = output.label === "*" || output.label === output.type ? null : output.label;
     output.type = type;
     output.label = outputLabel || output.type;
+
+    // The value widget changes type (e.g. a tall multiline STRING widget to a short number
+    // widget), so refit the node height to the current widget instead of keeping dead space.
+    this.fitSizeToWidgets();
   }
 
   /**

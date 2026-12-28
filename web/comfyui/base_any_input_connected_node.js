@@ -72,6 +72,7 @@ export class BaseAnyInputConnectedNode extends RgthreeBaseVirtualNode {
         const linkedNodes = getConnectedInputNodesAndFilterPassThroughs(this);
         dirty = this.handleLinkedNodesStabilization(linkedNodes) || dirty;
         if (dirty) {
+            this.fitSizeToWidgets();
             this.graph.setDirtyCanvas(true, true);
         }
         this.scheduleStabilizeWidgets(500);

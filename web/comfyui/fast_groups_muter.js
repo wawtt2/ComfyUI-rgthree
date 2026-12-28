@@ -17,8 +17,6 @@ export class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
         super(title);
         this.modeOn = LiteGraph.ALWAYS;
         this.modeOff = LiteGraph.NEVER;
-        this.debouncerTempWidth = 0;
-        this.tempSize = null;
         this.serialize_widgets = false;
         this.helpActions = "mute and unmute";
         this.properties[PROPERTY_MATCH_COLORS] = "";
@@ -101,6 +99,7 @@ export class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
             });
         }
         let index = 0;
+        let widgetsChanged = false;
         for (const group of groups) {
             if (filterColors.length) {
                 let groupColor = (_c = group.color) === null || _c === void 0 ? void 0 : _c.replace("#", "").trim().toLocaleLowerCase();
@@ -135,9 +134,8 @@ export class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
             const widgetLabel = `Enable ${group.title}`;
             let widget = this.widgets.find((w) => w.label === widgetLabel);
             if (!widget) {
-                this.tempSize = [...this.size];
                 widget = this.addCustomWidget(new FastGroupsToggleRowWidget(group, this));
-                this.setSize(this.computeSize());
+                widgetsChanged = true;
                 isDirty = true;
             }
             if (widget.label != widgetLabel) {
@@ -161,23 +159,12 @@ export class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
         }
         while ((this.widgets || [])[index]) {
             this.removeWidget(index++);
+            widgetsChanged = true;
         }
-    }
-    computeSize(out) {
-        let size = super.computeSize(out);
-        if (this.tempSize) {
-            size[0] = Math.max(this.tempSize[0], size[0]);
-            size[1] = Math.max(this.tempSize[1], size[1]);
-            this.debouncerTempWidth && clearTimeout(this.debouncerTempWidth);
-            this.debouncerTempWidth = setTimeout(() => {
-                this.tempSize = null;
-            }, 32);
+        if (widgetsChanged) {
+            this.fitSizeToWidgets();
+            this.setDirtyCanvas(true, false);
         }
-        setTimeout(() => {
-            var _a;
-            (_a = this.graph) === null || _a === void 0 ? void 0 : _a.setDirtyCanvas(true, true);
-        }, 16);
-        return size;
     }
     async handleAction(action) {
         var _a, _b, _c;
@@ -439,10 +426,5 @@ app.registerExtension({
     name: "rgthree.FastGroupsMuter",
     registerCustomNodes() {
         FastGroupsMuter.setUp();
-    },
-    loadedGraphNode(node) {
-        if (node.type == FastGroupsMuter.title) {
-            node.tempSize = [...node.size];
-        }
     },
 });

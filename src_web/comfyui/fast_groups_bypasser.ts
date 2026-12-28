@@ -1,5 +1,3 @@
-import type {Size} from "@comfyorg/frontend";
-
 import {app} from "scripts/app.js";
 import {NodeTypesString} from "./constants.js";
 import {BaseFastGroupsModeChanger} from "./fast_groups_muter.js";
@@ -29,10 +27,5 @@ app.registerExtension({
   name: "rgthree.FastGroupsBypasser",
   registerCustomNodes() {
     FastGroupsBypasser.setUp();
-  },
-  loadedGraphNode(node: FastGroupsBypasser) {
-    if (node.type == FastGroupsBypasser.title) {
-      node.tempSize = [...node.size] as Size;
-    }
   },
 });

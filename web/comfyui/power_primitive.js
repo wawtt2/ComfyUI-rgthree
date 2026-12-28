@@ -134,6 +134,7 @@ class RgthreePowerPrimitive extends RgthreeBaseServerNode {
         const outputLabel = output.label === "*" || output.label === output.type ? null : output.label;
         output.type = type;
         output.label = outputLabel || output.type;
+        this.fitSizeToWidgets();
     }
     onConnectionsChange(type, index, isConnected, link_info, inputOrOutput) {
         var _a;

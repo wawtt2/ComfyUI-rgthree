@@ -2,7 +2,6 @@ import type {
   LGraphNode,
   LGraph as TLGraph,
   LGraphCanvas as TLGraphCanvas,
-  Size,
   LGraphGroup,
   CanvasPointerEvent,
   Point,
@@ -35,9 +34,6 @@ export abstract class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
 
   readonly modeOn: number = LiteGraph.ALWAYS;
   readonly modeOff: number = LiteGraph.NEVER;
-
-  private debouncerTempWidth: number = 0;
-  tempSize: Point | null = null;
 
   // We don't need to serizalize since we'll just be checking group data on startup anyway
   override serialize_widgets = false;
@@ -165,6 +161,7 @@ export abstract class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
 
     // Go over the groups
     let index = 0;
+    let widgetsChanged = false;
     for (const group of groups) {
       if (filterColors.length) {
         let groupColor = group.color?.replace("#", "").trim().toLocaleLowerCase();
@@ -198,13 +195,10 @@ export abstract class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
       const widgetLabel = `Enable ${group.title}`;
       let widget = this.widgets.find((w) => w.label === widgetLabel) as FastGroupsToggleRowWidget;
       if (!widget) {
-        // When we add a widget, litegraph is going to mess up the size, so we
-        // store it so we can retrieve it in computeSize. Hacky..
-        this.tempSize = [...this.size] as Size;
         widget = this.addCustomWidget(
           new FastGroupsToggleRowWidget(group, this),
         ) as FastGroupsToggleRowWidget;
-        this.setSize(this.computeSize());
+        widgetsChanged = true;
         isDirty = true;
       }
       if (widget.label != widgetLabel) {
@@ -232,24 +226,15 @@ export abstract class BaseFastGroupsModeChanger extends RgthreeBaseVirtualNode {
     // Everything should now be in order, so let's remove all remaining widgets.
     while ((this.widgets || [])[index]) {
       this.removeWidget(index++);
+      widgetsChanged = true;
     }
-  }
 
-  override computeSize(out?: Point) {
-    let size = super.computeSize(out);
-    if (this.tempSize) {
-      size[0] = Math.max(this.tempSize[0], size[0]);
-      size[1] = Math.max(this.tempSize[1], size[1]);
-      // We sometimes get repeated calls to compute size, so debounce before clearing.
-      this.debouncerTempWidth && clearTimeout(this.debouncerTempWidth);
-      this.debouncerTempWidth = setTimeout(() => {
-        this.tempSize = null;
-      }, 32);
+    // Fit the node to the current number of group toggles: grow when groups are added and shrink
+    // back down when they are removed (LiteGraph itself only ever grows a node).
+    if (widgetsChanged) {
+      this.fitSizeToWidgets();
+      this.setDirtyCanvas(true, false);
     }
-    setTimeout(() => {
-      this.graph?.setDirtyCanvas(true, true);
-    }, 16);
-    return size;
   }
 
   override async handleAction(action: string) {
@@ -546,10 +531,5 @@ app.registerExtension({
   name: "rgthree.FastGroupsMuter",
   registerCustomNodes() {
     FastGroupsMuter.setUp();
-  },
-  loadedGraphNode(node: LGraphNode) {
-    if (node.type == FastGroupsMuter.title) {
-      (node as FastGroupsMuter).tempSize = [...node.size] as Point;
-    }
   },
 });
