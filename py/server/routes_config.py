@@ -5,7 +5,7 @@ from aiohttp import web
 from server import PromptServer
 
 from ..pyproject import get_logo_svg
-from .utils_server import is_param_truthy, get_param
+from .utils_server import NO_CACHE_HEADERS, is_param_truthy, get_param
 from ..config import get_config, set_user_config, refresh_config
 
 routes = PromptServer.instance.routes
@@ -16,7 +16,9 @@ def api_get_user_config_file(request):
   """ Returns the user configuration as a javascript file. """
   data_str = json.dumps(get_config(), sort_keys=True, indent=2, separators=(",", ": "))
   text = f'export const rgthreeConfig = {data_str}'
-  return web.Response(text=text, content_type='application/javascript')
+  return web.Response(
+    text=text, content_type='application/javascript', headers=NO_CACHE_HEADERS
+  )
 
 
 @routes.get('/rgthree/api/config')

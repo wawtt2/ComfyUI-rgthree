@@ -73,6 +73,10 @@ let GLOBAL_LOG_LEVEL = LogLevel.ERROR;
 const apiURL = api.apiURL;
 api.apiURL = function (route: string): string {
   if (route.includes("rgthree/")) {
+    // Already prefixed (e.g. `/api/rgthree/...`); don't double-prefix it.
+    if (route.startsWith("/api/") || route.startsWith("api/")) {
+      return route.startsWith("/") ? route : `/${route}`;
+    }
     return (this.api_base + "/" + route).replace(/\/\//g, "/");
   }
   return apiURL.apply(this, arguments as any);
