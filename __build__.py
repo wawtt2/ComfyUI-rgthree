@@ -111,7 +111,8 @@ def build(without_tests = True, fix = False):
   # easily share sources outside of the `DIR_WEB_COMFYUI` _and_ allow typescript to resolve them in
   # src view, so we set the path in the tsconfig to map an import of "rgthree/common" to the
   # "src_web/common" directory, but then need to rewrite the comfyui JS files to load from
-  # "../../rgthree/common" (which we map correctly in rgthree_server.py).
+  # "../../api/rgthree/common" (newer ComfyUI serves custom routes under /api and deprecates the
+  # unprefixed paths; rgthree_server.py registers the /rgthree routes which ComfyUI duplicates).
   log_step(msg='Cleaning Imports')
   js_files = glob(os.path.join(DIR_WEB, '**', '*.js'), recursive=True)
   for file in js_files:
@@ -120,10 +121,10 @@ def build(without_tests = True, fix = False):
       filedata = f.read()
     num = rel_path.count("/")
     if rel_path.startswith('comfyui'):
-      filedata = re.sub(r'(from\s+["\'])rgthree/', f'\\1{"../" * (num + 1)}rgthree/', filedata)
+      filedata = re.sub(r'(from\s+["\'])rgthree/', f'\\1{"../" * (num + 1)}api/rgthree/', filedata)
       filedata = re.sub(r'(from\s+["\'])scripts/', f'\\1{"../" * (num + 1)}scripts/', filedata)
       # Dynamic Imports
-      filedata = re.sub(r'(import\(["\'])rgthree/', f'\\1{"../" * (num + 1)}rgthree/', filedata)
+      filedata = re.sub(r'(import\(["\'])rgthree/', f'\\1{"../" * (num + 1)}api/rgthree/', filedata)
     else:
       filedata = re.sub(r'(from\s+["\'])rgthree/', f'\\1{"../" * num}', filedata)
       filedata = re.sub(r'(from\s+["\'])scripts/', f'\\1{"../" * (num + 1)}scripts/', filedata)

@@ -1,5 +1,5 @@
 import { api } from "../../scripts/api.js";
-import { wait } from "../../rgthree/common/shared_utils.js";
+import { wait } from "../../api/rgthree/common/shared_utils.js";
 import { rgthree } from "./rgthree.js";
 import { fitNodeSizeToWidgets } from "./utils.js";
 export class PowerPrompt {

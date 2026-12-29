@@ -45,7 +45,9 @@ def get_file_info(file: str, model_type):
     'file': file,
     'path': file_path,
     'modified': os.path.getmtime(file_path) * 1000,  # millis
-    'imageLocal': f'/rgthree/api/{model_type}/img?file={file}' if get_img_file(file_path) else None,
+    'imageLocal': (
+      f'/api/rgthree/api/{model_type}/img?file={file}' if get_img_file(file_path) else None
+    ),
     'hasInfoFile': get_info_file(file_path) is not None,
   }
 

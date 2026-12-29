@@ -1,4 +1,5 @@
 import type {RgthreeModelInfo} from "typings/rgthree.js";
+import {getComfyBasePath, getRgthreeApiBase} from "./rgthree_urls.js";
 
 export type ModelInfoType = "loras" | "checkpoints";
 
@@ -38,25 +39,9 @@ class RgthreeApi {
   }
 
   setBaseUrl(baseUrlArg?: string) {
-    let baseUrl = null;
-    if (baseUrlArg) {
-      baseUrl = baseUrlArg;
-    } else if (window.location.pathname.includes("/rgthree/")) {
-      // Try to find how many relatives paths we need to go back to hit ./rgthree/api
-      const parts = window.location.pathname.split("/rgthree/")[1]?.split("/");
-      if (parts && parts.length) {
-        baseUrl = parts.map(() => "../").join("") + "rgthree/api";
-      }
-    }
-    this.baseUrl = baseUrl || "./rgthree/api";
-
-    // Calculate the comfyUI api base path by checkin gif we're on an rgthree independant page (as
-    // we'll always use '/rgthree/' prefix) and, if so, assume the path before `/rgthree/` is the
-    // base path. If we're not, then just use the same pathname logic as the ComfyUI api.js uses.
-    const comfyBasePathname = location.pathname.includes("/rgthree/")
-      ? location.pathname.split("rgthree/")[0]!
-      : location.pathname;
-    this.comfyBaseUrl = comfyBasePathname.split("/").slice(0, -1).join("/");
+    // Always use the `/api/rgthree/...` prefix; newer ComfyUI deprecates unprefixed custom routes.
+    this.baseUrl = baseUrlArg || getRgthreeApiBase();
+    this.comfyBaseUrl = getComfyBasePath();
   }
 
   apiURL(route: string) {

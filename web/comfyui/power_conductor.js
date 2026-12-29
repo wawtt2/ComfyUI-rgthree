@@ -17,7 +17,7 @@ var __classPrivateFieldGet = (this && this.__classPrivateFieldGet) || function (
 };
 var _ComfyNodeWrapper_id, _ComfyWidgetWrapper_widget;
 import { app } from "../../scripts/app.js";
-import { Exposed, execute, PyTuple } from "../../rgthree/common/py_parser.js";
+import { Exposed, execute, PyTuple } from "../../api/rgthree/common/py_parser.js";
 import { RgthreeBaseVirtualNode } from "./base_node.js";
 import { RgthreeBetterButtonWidget } from "./utils_widgets.js";
 import { NodeTypesString } from "./constants.js";

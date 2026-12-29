@@ -22,6 +22,7 @@ import {injectCss, wait} from "rgthree/common/shared_utils.js";
 import {replaceNode, getSelectedNodes, waitForCanvas, waitForGraph} from "./utils.js";
 import {NodeTypesString, addRgthree, getNodeTypeStrings} from "./constants.js";
 import {rgthreeApi} from "rgthree/common/rgthree_api.js";
+import {getRgthreeServerBase} from "rgthree/common/rgthree_urls.js";
 import {RgthreeProgressBar} from "rgthree/common/progress_bar.js";
 import {RgthreeConfigDialog} from "./config.js";
 import {createElement, queryAll, query} from "rgthree/common/utils_dom.js";
@@ -894,7 +895,7 @@ class Rgthree extends EventTarget {
               LogLevel.WARN,
               `The workflow you've loaded has corrupt linking data. Open ${
                 new URL(location.href).origin
-              }/rgthree/link_fixer to try to fix.`,
+              }${getRgthreeServerBase()}/link_fixer to try to fix.`,
             );
             console[n]?.(...v);
             if (CONFIG_SERVICE.getConfigValue("features.show_alerts_for_corrupt_workflows")) {
@@ -906,11 +907,11 @@ class Rgthree extends EventTarget {
                 actions: [
                   {
                     label: "Open fixer",
-                    href: "/rgthree/link_fixer",
+                    href: `${getRgthreeServerBase()}/link_fixer`,
                   },
                   {
                     label: "Fix in place",
-                    href: "/rgthree/link_fixer",
+                    href: `${getRgthreeServerBase()}/link_fixer`,
                     callback: (event) => {
                       event.stopPropagation();
                       event.preventDefault();

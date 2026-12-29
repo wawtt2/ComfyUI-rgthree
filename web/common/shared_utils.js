@@ -1,3 +1,4 @@
+import { getRgthreeServerBase } from "./rgthree_urls.js";
 export function getResolver(timeout = 5000) {
     const resolver = {};
     resolver.id = generateId(8);
@@ -377,7 +378,7 @@ export class Broadcaster extends EventTarget {
     openWindowAndWaitForMessage(rgthreePath, windowName) {
         const id = this.getId();
         this.queue[id] = getResolver();
-        const win = window.open(`/rgthree/${rgthreePath}#broadcastLoadMsgId=${id}`, windowName);
+        const win = window.open(`${getRgthreeServerBase()}/${rgthreePath}#broadcastLoadMsgId=${id}`, windowName);
         return { window: win, promise: this.queue[id].promise };
     }
     onMessage(e) {

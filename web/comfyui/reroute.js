@@ -1,14 +1,14 @@
 var _a;
 var _b;
 import { app } from "../../scripts/app.js";
-import { rgthreeConfig } from "../../rgthree/config.js";
+import { rgthreeConfig } from "../../api/rgthree/config.js";
 import { rgthree } from "./rgthree.js";
 import { IoDirection, LAYOUT_CLOCKWISE, LAYOUT_LABEL_OPPOSITES, LAYOUT_LABEL_TO_DATA, addConnectionLayoutSupport, addMenuItem, addVueNodeOverlay, getInputLink, getOutputLinks, getSlotLinks, isValidConnection, setConnectionsLayout, waitForCanvas, } from "./utils.js";
 import { SERVICE as KEY_EVENT_SERVICE } from "./services/key_events_services.js";
-import { wait } from "../../rgthree/common/shared_utils.js";
+import { wait } from "../../api/rgthree/common/shared_utils.js";
 import { RgthreeBaseVirtualNode } from "./base_node.js";
 import { NodeTypesString } from "./constants.js";
-import { rgthreeApi } from "../../rgthree/common/rgthree_api.js";
+import { rgthreeApi } from "../../api/rgthree/common/rgthree_api.js";
 import { getWidgetConfig, mergeIfValid, setWidgetConfig } from "./utils_deprecated_comfyui.js";
 const CONFIG_REROUTE = ((_a = rgthreeConfig === null || rgthreeConfig === void 0 ? void 0 : rgthreeConfig["nodes"]) === null || _a === void 0 ? void 0 : _a["reroute"]) || {};
 const CONFIG_FAST_REROUTE = CONFIG_REROUTE["fast_reroute"];

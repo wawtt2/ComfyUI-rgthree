@@ -1,6 +1,6 @@
 import { BaseContextNode } from "./context.js";
 import { RgthreeBaseServerNode } from "./base_node.js";
-import { moveArrayItem, wait } from "../../rgthree/common/shared_utils.js";
+import { moveArrayItem, wait } from "../../api/rgthree/common/shared_utils.js";
 import { RgthreeInvisibleWidget } from "./utils_widgets.js";
 import { getInputLink, getOutputLinks } from "./utils.js";
 import { getContextOutputName, InputMutationOperation, } from "./services/context_service.js";

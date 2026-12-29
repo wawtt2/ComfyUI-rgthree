@@ -1,4 +1,5 @@
 import {createElement as $el} from "../utils_dom.js";
+import {getRgthreeServerBase} from "../rgthree_urls.js";
 
 // Some svg repo : https://www.svgrepo.com/svg/326731/open-outline
 
@@ -6,15 +7,7 @@ export let logoRgthree: string = "";
 
 export async function logoRgthreeAsync(): Promise<string> {
   if (logoRgthree) return logoRgthree;
-  let baseUrl = null;
-  if (window.location.pathname.includes("/rgthree/")) {
-    // Try to find how many relatives paths we need to go back to hit ./rgthree/api
-    const parts = window.location.pathname.split("/rgthree/")[1]?.split("/");
-    if (parts && parts.length) {
-      baseUrl = parts.map(() => "../").join("") + "rgthree";
-    }
-  }
-  baseUrl = baseUrl || "./rgthree";
+  const baseUrl = getRgthreeServerBase();
   return fetch(`${baseUrl}/logo_markup.svg?fg=currentColor&cssClass=rgthree-logo&w=auto&h=auto`)
     .then((r) => r.text())
     .then((t) => {

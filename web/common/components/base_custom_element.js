@@ -1,10 +1,12 @@
 import { $el, getActionEls } from "../../common/utils_dom.js";
 import { bind } from "../utils_templates.js";
+import { getRgthreeServerBase } from "../rgthree_urls.js";
 const CSS_STYLE_SHEETS = new Map();
 const CSS_STYLE_SHEETS_ADDED = new Map();
 const HTML_TEMPLATE_FILES = new Map();
 function getCommonPath(name, extension) {
-    return `rgthree/common/components/${name.replace("rgthree-", "").replace(/\-/g, "_")}.${extension}`;
+    const fileName = `${name.replace("rgthree-", "").replace(/\-/g, "_")}.${extension}`;
+    return `${getRgthreeServerBase()}/common/components/${fileName}`;
 }
 async function getStyleSheet(name, markupOrPath) {
     if (markupOrPath.includes("{")) {

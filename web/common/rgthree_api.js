@@ -1,3 +1,4 @@
+import { getComfyBasePath, getRgthreeApiBase } from "./rgthree_urls.js";
 class RgthreeApi {
     constructor(baseUrl) {
         this.getCheckpointsPromise = null;
@@ -8,22 +9,8 @@ class RgthreeApi {
         this.setBaseUrl(baseUrl);
     }
     setBaseUrl(baseUrlArg) {
-        var _a;
-        let baseUrl = null;
-        if (baseUrlArg) {
-            baseUrl = baseUrlArg;
-        }
-        else if (window.location.pathname.includes("/rgthree/")) {
-            const parts = (_a = window.location.pathname.split("/rgthree/")[1]) === null || _a === void 0 ? void 0 : _a.split("/");
-            if (parts && parts.length) {
-                baseUrl = parts.map(() => "../").join("") + "rgthree/api";
-            }
-        }
-        this.baseUrl = baseUrl || "./rgthree/api";
-        const comfyBasePathname = location.pathname.includes("/rgthree/")
-            ? location.pathname.split("rgthree/")[0]
-            : location.pathname;
-        this.comfyBaseUrl = comfyBasePathname.split("/").slice(0, -1).join("/");
+        this.baseUrl = baseUrlArg || getRgthreeApiBase();
+        this.comfyBaseUrl = getComfyBasePath();
     }
     apiURL(route) {
         return `${this.baseUrl}${route}`;

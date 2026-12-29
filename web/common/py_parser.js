@@ -17,6 +17,7 @@ var __classPrivateFieldGet = (this && this.__classPrivateFieldGet) || function (
 };
 var _PyDict_dict;
 import { check, deepFreeze } from "./shared_utils.js";
+import { getRgthreeServerBase } from "./rgthree_urls.js";
 const MEMOIZED = { parser: null };
 class ExecuteContext {
     constructor(existing = {}) {
@@ -88,7 +89,7 @@ async function parse(code) {
     if (!MEMOIZED.parser) {
         const TreeSitter = (await import("../lib/tree-sitter.js"));
         await TreeSitter.Parser.init();
-        const lang = await TreeSitter.Language.load("rgthree/lib/tree-sitter-python.wasm");
+        const lang = await TreeSitter.Language.load(`${getRgthreeServerBase()}/lib/tree-sitter-python.wasm`);
         MEMOIZED.parser = new TreeSitter.Parser();
         MEMOIZED.parser.setLanguage(lang);
     }

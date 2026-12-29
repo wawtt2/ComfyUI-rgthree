@@ -3,7 +3,7 @@ import { IoDirection, addConnectionLayoutSupport, followConnectionUntilType } fr
 import { RgthreeBaseServerNode } from "./base_node.js";
 import { NodeTypesString } from "./constants.js";
 import { removeUnusedInputsFromEnd } from "./utils_inputs_outputs.js";
-import { debounce } from "../../rgthree/common/shared_utils.js";
+import { debounce } from "../../api/rgthree/common/shared_utils.js";
 class RgthreeAnySwitch extends RgthreeBaseServerNode {
     constructor(title = RgthreeAnySwitch.title) {
         super(title);

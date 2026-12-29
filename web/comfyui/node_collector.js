@@ -1,6 +1,6 @@
 import { app } from "../../scripts/app.js";
 import { addConnectionLayoutSupport, getInputLink, getOutputLinks } from "./utils.js";
-import { wait } from "../../rgthree/common/shared_utils.js";
+import { wait } from "../../api/rgthree/common/shared_utils.js";
 import { getComfyWidgets } from "./utils_comfy_widgets.js";
 import { BaseCollectorNode } from "./base_node_collector.js";
 import { NodeTypesString } from "./constants.js";

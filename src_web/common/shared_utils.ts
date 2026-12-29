@@ -3,6 +3,8 @@
  * A bunch of shared utils that can be used in ComfyUI, as well as in any single-HTML pages.
  */
 
+import {getRgthreeServerBase} from "./rgthree_urls.js";
+
 export type Resolver<T> = {
   id: string;
   completed: boolean;
@@ -543,7 +545,10 @@ export class Broadcaster<OutPayload extends {}, InPayload extends {}> extends Ev
   openWindowAndWaitForMessage(rgthreePath: string, windowName?: string) {
     const id = this.getId();
     this.queue[id] = getResolver();
-    const win = window.open(`/rgthree/${rgthreePath}#broadcastLoadMsgId=${id}`, windowName);
+    const win = window.open(
+      `${getRgthreeServerBase()}/${rgthreePath}#broadcastLoadMsgId=${id}`,
+      windowName,
+    );
     return {window: win, promise: this.queue[id]!.promise};
   }
 

@@ -2,7 +2,7 @@ import { app } from "../../scripts/app.js";
 import { RgthreeBaseServerNode } from "./base_node.js";
 import { NodeTypesString } from "./constants.js";
 import { getComfyWidgets } from "./utils_comfy_widgets.js";
-import { moveArrayItem } from "../../rgthree/common/shared_utils.js";
+import { moveArrayItem } from "../../api/rgthree/common/shared_utils.js";
 const PROPERTY_HIDE_TYPE_SELECTOR = "hideTypeSelector";
 const PRIMITIVES = {
     STRING: "STRING",

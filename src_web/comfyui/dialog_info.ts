@@ -25,6 +25,7 @@ import {SERVICE as CONFIG_SERVICE} from "./services/config_service.js";
 import {rgthree} from "./rgthree.js";
 import {MenuButton} from "rgthree/common/menu.js";
 import {generateId, injectCss} from "rgthree/common/shared_utils.js";
+import {getRgthreeServerBase} from "rgthree/common/rgthree_urls.js";
 import {rgthreeApi} from "rgthree/common/rgthree_api.js";
 
 /**
@@ -52,7 +53,7 @@ abstract class RgthreeInfoDialog extends RgthreeDialog {
   abstract clearModelInfo(file: string): Promise<RgthreeModelInfo | null>;
 
   private async init(file: string) {
-    const cssPromise = injectCss("rgthree/common/css/dialog_model_info.css");
+    const cssPromise = injectCss(`${getRgthreeServerBase()}/common/css/dialog_model_info.css`);
     this.modelInfo = await this.getModelInfo(file);
     await cssPromise;
     this.setContent(this.getInfoContent());
@@ -362,7 +363,9 @@ abstract class RgthreeInfoDialog extends RgthreeDialog {
                 callback: async (e: PointerEvent) => {
                   if (this.modelInfo?.file) {
                     window.open(
-                      `rgthree/api/loras/info?files=${encodeURIComponent(this.modelInfo.file)}`,
+                      `${getRgthreeServerBase()}/api/loras/info?files=${encodeURIComponent(
+                        this.modelInfo.file,
+                      )}`,
                     );
                   }
                 },
