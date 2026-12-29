@@ -127,9 +127,12 @@ def build(without_tests = True, fix = False):
       filedata = re.sub(r'(import\(["\'])rgthree/', f'\\1{"../" * (num + 1)}api/rgthree/', filedata)
     else:
       filedata = re.sub(r'(from\s+["\'])rgthree/', f'\\1{"../" * num}', filedata)
-      filedata = re.sub(r'(from\s+["\'])scripts/', f'\\1{"../" * (num + 1)}scripts/', filedata)
+      # These files are served under `/api/rgthree/<dir>/`, so ComfyUI's `/scripts/...` modules are
+      # one additional level up compared to the old `/rgthree/<dir>/` paths.
+      filedata = re.sub(r'(from\s+["\'])scripts/', f'\\1{"../" * (num + 2)}scripts/', filedata)
       # Dynamic Imports
       filedata = re.sub(r'(import\(["\'])rgthree/', f'\\1{"../" * num}', filedata)
+      filedata = re.sub(r'(import\(["\'])scripts/', f'\\1{"../" * (num + 2)}scripts/', filedata)
 
     filedata, n = re.subn(r'(\s*from [\'"](?!.*[.]js[\'"]).*?)([\'"];)', '\\1.js\\2', filedata)
     if n > 0:
