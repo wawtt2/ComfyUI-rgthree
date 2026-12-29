@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { addConnectionLayoutSupport, getInputLink, getOutputLinks } from "./utils.js";
 import { wait } from "../../rgthree/common/shared_utils.js";
-import { ComfyWidgets } from "../../scripts/widgets.js";
+import { getComfyWidgets } from "./utils_comfy_widgets.js";
 import { BaseCollectorNode } from "./base_node_collector.js";
 import { NodeTypesString } from "./constants.js";
 class CollectorNode extends BaseCollectorNode {
@@ -21,7 +21,7 @@ class CombinerNode extends CollectorNode {
     constructor(title = CombinerNode.title) {
         var _a;
         super(title);
-        const note = ComfyWidgets["STRING"](this, "last_seed", ["STRING", { multiline: true }], app).widget;
+        const note = getComfyWidgets()["STRING"](this, "last_seed", ["STRING", { multiline: true }], app).widget;
         note.value =
             'The Node Combiner has been renamed to Node Collector. You can right-click and select "Update to Node Collector" to attempt to automatically update.';
         const inputEl = (_a = note.element) !== null && _a !== void 0 ? _a : note.inputEl;

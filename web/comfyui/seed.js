@@ -1,5 +1,5 @@
 import { app } from "../../scripts/app.js";
-import { ComfyWidgets } from "../../scripts/widgets.js";
+import { getComfyWidgets } from "./utils_comfy_widgets.js";
 import { RgthreeBaseServerNode } from "./base_node.js";
 import { rgthree } from "./rgthree.js";
 import { addConnectionLayoutSupport, getFullNodeIdFromApiPrompt, getNodeByIdFromApiPrompt, } from "./utils.js";
@@ -114,7 +114,7 @@ class RgthreeSeed extends RgthreeBaseServerNode {
         var _a;
         if (this.lastSeedValue)
             return;
-        const widget = ComfyWidgets["STRING"](this, "last_seed", ["STRING", { multiline: true }], app).widget;
+        const widget = getComfyWidgets()["STRING"](this, "last_seed", ["STRING", { multiline: true }], app).widget;
         this.lastSeedValue = widget;
         const inputEl = (_a = widget.element) !== null && _a !== void 0 ? _a : widget.inputEl;
         if (inputEl) {

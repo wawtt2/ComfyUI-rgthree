@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { RgthreeBaseServerNode } from "./base_node.js";
 import { NodeTypesString } from "./constants.js";
-import { ComfyWidgets } from "../../scripts/widgets.js";
+import { getComfyWidgets } from "./utils_comfy_widgets.js";
 import { moveArrayItem } from "../../rgthree/common/shared_utils.js";
 const PROPERTY_HIDE_TYPE_SELECTOR = "hideTypeSelector";
 const PRIMITIVES = {
@@ -89,11 +89,11 @@ class RgthreePowerPrimitive extends RgthreeBaseServerNode {
         }
         let newWidget = null;
         if (linked) {
-            newWidget = ComfyWidgets["STRING"](this, name, ["STRING"], app).widget;
+            newWidget = getComfyWidgets()["STRING"](this, name, ["STRING"], app).widget;
             newWidget.value = "";
         }
         else if (type == "STRING") {
-            newWidget = ComfyWidgets["STRING"](this, name, ["STRING", { multiline: true }], app).widget;
+            newWidget = getComfyWidgets()["STRING"](this, name, ["STRING", { multiline: true }], app).widget;
             newWidget.value = value ? "" : String(value);
         }
         else if (type === "INT" || type === "FLOAT") {

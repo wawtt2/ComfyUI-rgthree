@@ -6,7 +6,7 @@ import type {
 } from "@comfyorg/frontend";
 
 import {app} from "scripts/app.js";
-import {ComfyWidgets} from "scripts/widgets.js";
+import {getComfyWidgets} from "./utils_comfy_widgets.js";
 import {addConnectionLayoutSupport} from "./utils.js";
 import {rgthree} from "./rgthree.js";
 
@@ -20,7 +20,7 @@ app.registerExtension({
       nodeType.prototype.onNodeCreated = function () {
         onNodeCreated ? onNodeCreated.apply(this, []) : undefined;
 
-        const showValueWidget = ComfyWidgets["STRING"](
+        const showValueWidget = getComfyWidgets()["STRING"](
           this,
           "output",
           ["STRING", {multiline: true}],

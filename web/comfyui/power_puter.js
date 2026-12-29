@@ -3,7 +3,7 @@ import { RgthreeBaseServerNode } from "./base_node.js";
 import { NodeTypesString } from "./constants.js";
 import { removeUnusedInputsFromEnd } from "./utils_inputs_outputs.js";
 import { debounce } from "../../rgthree/common/shared_utils.js";
-import { ComfyWidgets } from "../../scripts/widgets.js";
+import { getComfyWidgets } from "./utils_comfy_widgets.js";
 import { RgthreeBaseWidget } from "./utils_widgets.js";
 import { drawPlusIcon, drawRoundedRectangle, drawWidgetButton, isLowQuality, measureText, } from "./utils_canvas.js";
 import { rgthree } from "./rgthree.js";
@@ -35,7 +35,7 @@ class RgthreePowerPuter extends RgthreeBaseServerNode {
     addInitialWidgets() {
         if (!this.outputTypeWidget) {
             this.outputTypeWidget = this.addCustomWidget(new OutputsWidget("outputs", this));
-            this.expressionWidget = ComfyWidgets["STRING"](this, "code", ["STRING", { multiline: true }], app).widget;
+            this.expressionWidget = getComfyWidgets()["STRING"](this, "code", ["STRING", { multiline: true }], app).widget;
         }
     }
     addAnyInput(num = 1) {

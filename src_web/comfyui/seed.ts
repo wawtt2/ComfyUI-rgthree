@@ -13,7 +13,7 @@ import type {
 import type {ComfyApiPrompt} from "typings/comfy.js";
 
 import {app} from "scripts/app.js";
-import {ComfyWidgets} from "scripts/widgets.js";
+import {getComfyWidgets} from "./utils_comfy_widgets.js";
 import {RgthreeBaseServerNode} from "./base_node.js";
 import {rgthree} from "./rgthree.js";
 import {
@@ -209,7 +209,7 @@ class RgthreeSeed extends RgthreeBaseServerNode {
 
   addLastSeedValue() {
     if (this.lastSeedValue) return;
-    const widget = ComfyWidgets["STRING"](
+    const widget = getComfyWidgets()["STRING"](
       this,
       "last_seed",
       ["STRING", {multiline: true}],

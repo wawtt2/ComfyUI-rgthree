@@ -1,5 +1,5 @@
 import { app } from "../../scripts/app.js";
-import { ComfyWidgets } from "../../scripts/widgets.js";
+import { getComfyWidgets } from "./utils_comfy_widgets.js";
 import { addConnectionLayoutSupport } from "./utils.js";
 import { rgthree } from "./rgthree.js";
 let hasShownAlertForUpdatingInt = false;
@@ -11,7 +11,7 @@ app.registerExtension({
             nodeType.prototype.onNodeCreated = function () {
                 var _a;
                 onNodeCreated ? onNodeCreated.apply(this, []) : undefined;
-                const showValueWidget = ComfyWidgets["STRING"](this, "output", ["STRING", { multiline: true }], app).widget;
+                const showValueWidget = getComfyWidgets()["STRING"](this, "output", ["STRING", { multiline: true }], app).widget;
                 this.showValueWidget = showValueWidget;
                 const inputEl = (_a = showValueWidget.element) !== null && _a !== void 0 ? _a : showValueWidget.inputEl;
                 if (inputEl) {

@@ -14,7 +14,7 @@ import type {
 import {app} from "scripts/app.js";
 import {addConnectionLayoutSupport, getInputLink, getOutputLinks} from "./utils.js";
 import {wait} from "rgthree/common/shared_utils.js";
-import {ComfyWidgets} from "scripts/widgets.js";
+import {getComfyWidgets} from "./utils_comfy_widgets.js";
 import {BaseCollectorNode} from "./base_node_collector.js";
 import {NodeTypesString} from "./constants.js";
 
@@ -48,7 +48,7 @@ class CombinerNode extends CollectorNode {
   constructor(title = CombinerNode.title) {
     super(title);
 
-    const note = ComfyWidgets["STRING"](
+    const note = getComfyWidgets()["STRING"](
       this,
       "last_seed",
       ["STRING", {multiline: true}],

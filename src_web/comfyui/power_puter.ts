@@ -12,7 +12,7 @@ import {RgthreeBaseServerNode} from "./base_node.js";
 import {NodeTypesString} from "./constants.js";
 import {removeUnusedInputsFromEnd} from "./utils_inputs_outputs.js";
 import {debounce} from "rgthree/common/shared_utils.js";
-import {ComfyWidgets} from "scripts/widgets.js";
+import {getComfyWidgets} from "./utils_comfy_widgets.js";
 import {RgthreeBaseHitAreas, RgthreeBaseWidget, RgthreeBaseWidgetBounds} from "./utils_widgets.js";
 import {
   drawPlusIcon,
@@ -79,7 +79,7 @@ class RgthreePowerPuter extends RgthreeBaseServerNode {
       this.outputTypeWidget = this.addCustomWidget(
         new OutputsWidget("outputs", this),
       ) as OutputsWidget;
-      this.expressionWidget = ComfyWidgets["STRING"](
+      this.expressionWidget = getComfyWidgets()["STRING"](
         this,
         "code",
         ["STRING", {multiline: true}],

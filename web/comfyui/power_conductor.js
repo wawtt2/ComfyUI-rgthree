@@ -21,7 +21,7 @@ import { Exposed, execute, PyTuple } from "../../rgthree/common/py_parser.js";
 import { RgthreeBaseVirtualNode } from "./base_node.js";
 import { RgthreeBetterButtonWidget } from "./utils_widgets.js";
 import { NodeTypesString } from "./constants.js";
-import { ComfyWidgets } from "../../scripts/widgets.js";
+import { getComfyWidgets } from "./utils_comfy_widgets.js";
 import { SERVICE as CONFIG_SERVICE } from "./services/config_service.js";
 import { changeModeOfNodes, getNodeById } from "./utils.js";
 const BUILT_INS = {
@@ -39,7 +39,7 @@ class RgthreePowerConductor extends RgthreeBaseVirtualNode {
         super(title);
         this.comfyClass = NodeTypesString.POWER_CONDUCTOR;
         this.serialize_widgets = true;
-        this.codeWidget = ComfyWidgets.STRING(this, "", ["STRING", { multiline: true }], app).widget;
+        this.codeWidget = getComfyWidgets().STRING(this, "", ["STRING", { multiline: true }], app).widget;
         this.addCustomWidget(this.codeWidget);
         (this.buttonWidget = new RgthreeBetterButtonWidget("Run", (...args) => {
             this.execute();
